@@ -2,6 +2,7 @@ import { db } from '@/lib/db/dexie';
 import type { Note } from '@/types/models';
 import type { NoteRepository } from '../interfaces';
 import { markIdAsDeleted } from '@/lib/storage';
+import { pruneOrphanTags } from '@/lib/tagLifecycle';
 
 export class DexieNoteRepository implements NoteRepository {
   async create(noteData: Omit<Note, 'id' | 'created_at' | 'updated_at'>): Promise<Note> {
@@ -51,6 +52,7 @@ export class DexieNoteRepository implements NoteRepository {
   async softDelete(id: string): Promise<void> {
     await db.notes.delete(id);
     markIdAsDeleted(id);
+    await pruneOrphanTags();
   }
 
   async duplicate(id: string): Promise<Note> {

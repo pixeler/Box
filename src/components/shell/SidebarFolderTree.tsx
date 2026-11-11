@@ -17,6 +17,7 @@ import {
   Pencil,
   Pin,
   PinOff,
+  Target,
   Trash2,
 } from 'lucide-react';
 import { NoteGlyph } from '@/components/notebook/NoteGlyph';
@@ -98,7 +99,13 @@ const FolderRow: React.FC<FolderRowProps> = ({
         title={box.title}
         className="flex min-w-0 flex-1 items-center gap-1.5 text-right outline-none"
       >
-        <Folder className="size-4 shrink-0" />
+        {box.kind === 'goal' ? (
+          <Target className="size-4 shrink-0" />
+        ) : box.kind === 'project' ? (
+          <Layers className="size-4 shrink-0" />
+        ) : (
+          <Folder className="size-4 shrink-0" />
+        )}
         <span className="min-w-0 flex-1 truncate text-[13px] leading-5">{box.title}</span>
         {count > 0 && (
           <span className="shrink-0 text-[11px] tabular-nums text-subtle">

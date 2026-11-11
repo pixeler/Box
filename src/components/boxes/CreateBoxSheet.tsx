@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import type { Box } from '@/types/models';
+import type { Box, BoxKind } from '@/types/models';
 import { boxRepo } from '@/repositories';
 import { BoxThumbnail } from './BoxThumbnail';
 import { BoxIconRenderer, BOX_ICONS_LIST } from './BoxIconRenderer';
@@ -12,6 +12,7 @@ import {
   RiDeleteBinLine,
   RiAddLine,
 } from '@remixicon/react';
+import { kindLabel } from '@/lib/projectProgress';
 
 export const BOX_TEMPLATES = [
   { id: 'Box 2.png', name: 'مقوایی کرافت', allowsCustomIcon: true },
@@ -32,6 +33,8 @@ interface CreateBoxSheetProps {
   onSaved: (box: Box) => void;
   editBox?: Box | null;
   parentId?: string | null;
+  /** Which kind the form starts on; the caller can still switch it. */
+  defaultKind?: BoxKind;
   /** Lets the caller show its own delete confirmation instead of window.confirm. */
   onRequestDelete?: (box: Box) => void;
 }
@@ -126,8 +129,9 @@ export const CreateBoxSheet: React.FC<CreateBoxSheetProps> = ({
           image: selectedImage,
           icon: selectedIcon || undefined,
           badge_icon: undefined,
+          kind: 'folder' as const,
         });
-        toast.show('پوشه با موفقیت ویرایش شد');
+        toast.show('تغییرات ذخیره شد');
         onSaved(updated);
       } else {
         const created = await boxRepo.create({
@@ -136,14 +140,15 @@ export const CreateBoxSheet: React.FC<CreateBoxSheetProps> = ({
           icon: selectedIcon || undefined,
           badge_icon: undefined,
           parent_id: parentId || null,
+          kind: 'folder' as const,
         });
-        toast.show('پوشه جدید با موفقیت ساخته شد');
+        toast.show('پوشه ساخته شد');
         onSaved(created);
       }
       handleClose();
     } catch (err) {
       console.error('Failed to save box:', err);
-      toast.show('خطا در ذخیره پوشه');
+      toast.show('ذخیره انجام نشد');
     } finally {
       setIsSubmitting(false);
     }
@@ -157,10 +162,10 @@ export const CreateBoxSheet: React.FC<CreateBoxSheetProps> = ({
       return;
     }
 
-    if (window.confirm(`آیا از حذف پوشه «${editBox.title}» مطمئن هستید؟ (تسک‌ها و یادداشت‌های آن حذف نمی‌شوند)`)) {
+    if (window.confirm(`آیا از حذف ${kindLabel(editBox.kind)} «${editBox.title}» مطمئن هستید؟ (تسک‌ها و یادداشت‌های آن حذف نمی‌شوند)`)) {
       try {
         await boxRepo.delete(editBox.id);
-        toast.show('پوشه حذف شد');
+        toast.show('حذف شد');
         onSaved(editBox);
         handleClose();
       } catch (err) {
@@ -268,7 +273,7 @@ export const CreateBoxSheet: React.FC<CreateBoxSheetProps> = ({
       >
         <div className="flex items-center justify-between gap-3 px-4 pt-3.5">
           <h2 className="text-[14px] font-semibold text-foreground">
-            {editBox ? 'ویرایش پوشه' : 'ایجاد پوشه'}
+            {editBox ? 'ویرایش' : 'ساخت جدید'}
           </h2>
 
           <div className="flex items-center gap-0.5">
@@ -277,7 +282,7 @@ export const CreateBoxSheet: React.FC<CreateBoxSheetProps> = ({
                 type="button"
                 onClick={handleDelete}
                 className="cursor-pointer rounded-full p-1.5 text-rose-500/80 transition-colors hover:bg-rose-500/10 hover:text-rose-500"
-                title="حذف پوشه"
+                title="حذف"
               >
                 <RiDeleteBinLine className="size-4" />
               </button>
@@ -322,7 +327,7 @@ export const CreateBoxSheet: React.FC<CreateBoxSheetProps> = ({
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="نام پوشه را وارد کنید"
+              placeholder="نام پوشه…"
               dir="rtl"
               className="w-full rounded-xl border border-border/80 bg-background px-3.5 py-2.5 pe-10 text-[13px] font-medium text-foreground outline-none transition-colors placeholder:font-normal placeholder:text-muted-foreground/60 focus:border-foreground/30"
             />
@@ -335,7 +340,7 @@ export const CreateBoxSheet: React.FC<CreateBoxSheetProps> = ({
             className="mt-0.5 flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-foreground px-4 py-2.5 text-[12.5px] font-semibold text-background transition-opacity hover:opacity-90 active:scale-[0.99] disabled:opacity-35"
           >
             <RiCheckLine className="size-4" />
-            <span>{editBox ? 'ذخیره' : 'ایجاد پوشه'}</span>
+            <span>{editBox ? 'ذخیره' : 'ایجاد'}</span>
           </button>
         </form>
       </div>

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { toPersianDigits, PERSIAN_MONTH_NAMES } from '@/lib/jalali';
 import { cn } from '@/lib/utils';
+import { ViewModeSwitch } from '@/components/common/ViewModeSwitch';
 import type { CalendarViewMode } from './calendarUtils';
 import {
   RiAddLine,
@@ -78,32 +79,12 @@ export const CalendarHeader: React.FC<CalendarHeaderProps> = ({
       <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-x-3 gap-y-2 max-sm:grid-cols-2">
         {/* View switch, on the physical right */}
         <div className="flex justify-self-start max-sm:col-start-1 max-sm:row-start-2">
-          <div
-            role="group"
-            aria-label="نمای تقویم"
-            className="flex h-8 items-center gap-0.5 rounded-md border border-border/60 p-0.5"
-          >
-            {MODES.map(({ key, label, icon: Icon }) => {
-              const isActive = mode === key;
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => onModeChange(key)}
-                  aria-pressed={isActive}
-                  className={cn(
-                    'flex h-7 items-center justify-center gap-1.5 rounded-[5px] px-2 text-[12px] font-medium transition-colors cursor-pointer',
-                    isActive
-                      ? 'bg-secondary text-foreground'
-                      : 'text-muted-foreground hover:text-foreground'
-                  )}
-                >
-                  <Icon className="size-3.5 shrink-0" />
-                  <span>{label}</span>
-                </button>
-              );
-            })}
-          </div>
+          <ViewModeSwitch
+            value={mode}
+            items={MODES}
+            onChange={onModeChange}
+            ariaLabel="نمای تقویم"
+          />
         </div>
 
         {/* Period title in the middle, with its two step arrows together */}

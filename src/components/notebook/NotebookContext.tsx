@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback, use
 import type { Note, Tag, Box } from '@/types/models';
 import type { NotionViewMode } from './NoteEditModal';
 import { noteRepo, tagRepo, boxRepo } from '@/repositories';
+import { DATA_CHANGED_EVENT } from '@/lib/ai/refresh';
 import { toast } from '@/lib/toast';
 import { navigate, parseHash, useRoute } from '@/lib/router';
 import { loadNoteTemplates, pickTemplateFor, type NoteTemplate } from '@/lib/noteTemplates';
@@ -73,6 +74,12 @@ export const NotebookProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         tagRepo.listAll(),
       ]);
 
+      // Projects and goals are paused. Keep their rows in the database, but
+      // never show them (or the notes inside them) in the notebook tree.
+      const folderBoxes = allBoxes.filter((b) => !b.kind || b.kind === 'folder');
+      const folderIds = new Set(folderBoxes.map((b) => b.id));
+      const visibleNotes = allNotes.filter((n) => !n.box_id || folderIds.has(n.box_id));
+
       // Heal existing boxes in database: fix typo 'Bix 2.png' and remove badge_icon
       for (const b of allBoxes) {
         let changed = false;
@@ -90,6 +97,16 @@ export const NotebookProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           changed = true;
         }
 
+        // The starter guide was a plain box in older builds; it is the project
+        // that teaches progress, so existing installs get the same start.
+        if (!b.kind && b.title === 'راهنمای جعبه') {
+          patch.kind = 'project';
+          patch.status = b.status ?? 'active';
+          b.kind = 'project';
+          b.status = patch.status;
+          changed = true;
+        }
+
         if (changed) {
           await boxRepo.update(b.id, patch);
         }
@@ -98,8 +115,8 @@ export const NotebookProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const tMap: Record<string, Tag> = {};
       allTags.forEach((t) => (tMap[t.id] = t));
 
-      setNotes(allNotes);
-      setBoxes(allBoxes);
+      setNotes(visibleNotes);
+      setBoxes(folderBoxes);
       setTagsMap(tMap);
     } catch (err) {
       console.error('Failed to load notebook data:', err);
@@ -108,6 +125,16 @@ export const NotebookProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   useEffect(() => {
     loadData();
+  }, [loadData]);
+
+  // A write from the assistant or an MCP client happens behind the notebook's
+  // back, so it re-reads its lists when one is announced.
+  useEffect(() => {
+    const refresh = () => {
+      void loadData();
+    };
+    window.addEventListener(DATA_CHANGED_EVENT, refresh);
+    return () => window.removeEventListener(DATA_CHANGED_EVENT, refresh);
   }, [loadData]);
 
   const setCurrentFolderId = useCallback((id: string | null | 'all_notes') => {

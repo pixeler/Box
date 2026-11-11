@@ -1,7 +1,13 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import type { Note, Task, DocumentVersion } from '@/types/models';
-import { boxRepo, documentVersionRepo, noteRepo, taskRepo } from '@/repositories';
+import type { Note, Task, Tag, DocumentVersion } from '@/types/models';
+import { boxRepo, documentVersionRepo, noteRepo, tagRepo, taskRepo } from '@/repositories';
+import { TagPickerSheet } from '@/components/pickers/TagPickerSheet';
+import type { PickerAnchor } from '@/components/pickers/PickerPopover';
+import { TagChip } from '@/components/tags/TagChip';
+import { openTagPage } from '@/lib/tagNavigation';
+import { extractHashtags } from '@/lib/hashtags';
+import { dropUnmentionedInlineTags, pruneOrphanTags } from '@/lib/tagLifecycle';
 const BlockNoteEditor = React.lazy(() =>
   import('@/components/editor/BlockNoteEditor').then((m) => ({
     default: m.BlockNoteEditor,
@@ -69,6 +75,8 @@ import {
   RiZoomInLine,
   RiListUnordered,
   RiRefreshLine,
+  RiHashtag,
+  RiAddLine,
 } from '@remixicon/react';
 
 export type NotionViewMode = 'side-peek' | 'center' | 'fullscreen';
@@ -222,6 +230,9 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
   const [bodyJson, setBodyJson] = useState(note?.body_json || '');
   const [isPinned, setIsPinned] = useState(initialData.isPinned);
   const [tagIds, setTagIds] = useState<string[]>(initialData.tagIds);
+  const [noteTags, setNoteTags] = useState<Tag[]>([]);
+  const [tagPickerOpen, setTagPickerOpen] = useState(false);
+  const [tagPickerAnchor, setTagPickerAnchor] = useState<PickerAnchor | null>(null);
   const [selectedBox, setSelectedBox] = useState<string>(initialData.boxId || '');
   const [noteIcon, setNoteIcon] = useState<string>(note?.icon || '');
   const [noteCover, setNoteCover] = useState<string>(note?.cover || '');
@@ -479,6 +490,21 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
     }
   }, [note?.id]);
 
+  // The tags a note can wear, including ones made in this window a moment ago.
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    tagRepo
+      .listAll()
+      .then((all) => {
+        if (!cancelled) setNoteTags(all);
+      })
+      .catch((error) => console.error('Failed to load note tags:', error));
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, tagPickerOpen]);
+
   useEffect(() => {
     if (!isOpen) {
       setLinkedTasks([]);
@@ -563,12 +589,30 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
       const currentTitle = (overrides?.title !== undefined ? overrides.title : title).trim();
       const currentDesc = (overrides?.description !== undefined ? overrides.description : description).trim();
       const currentPinned = overrides?.isPinned !== undefined ? overrides.isPinned : isPinned;
-      const currentTags = overrides?.tagIds !== undefined ? overrides.tagIds : tagIds;
+      let currentTags = overrides?.tagIds !== undefined ? overrides.tagIds : tagIds;
       const currentBoxId = overrides?.boxId !== undefined ? overrides.boxId : selectedBox;
       const currentIcon = overrides?.icon !== undefined ? overrides.icon : noteIcon;
       const currentCover = overrides?.cover !== undefined ? overrides.cover : noteCover;
       const currentColor = overrides?.color !== undefined ? overrides.color : noteColor;
       const currentBodyJson = overrides?.bodyJson !== undefined ? overrides.bodyJson : bodyJson;
+
+      // #tag typed in the title or the body is a real tag, shared with tasks.
+      const typedTags: Tag[] = [];
+      if (!isTemplateMode) {
+        for (const name of extractHashtags(`${currentTitle}\n${currentDesc}`)) {
+          try {
+            const tag = await tagRepo.getOrCreate(name, 'inline');
+            if (!currentTags.includes(tag.id)) currentTags = [...currentTags, tag.id];
+            typedTags.push(tag);
+          } catch (error) {
+            console.error('Failed to create a typed tag:', error);
+          }
+        }
+        currentTags = await dropUnmentionedInlineTags(
+          currentTags,
+          new Set(typedTags.map((tag) => tag.id))
+        );
+      }
 
       const last = lastSavedRef.current;
       const tagsUnchanged =
@@ -603,6 +647,7 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
           color: currentColor || undefined,
           body_json: currentBodyJson || undefined,
         });
+        await pruneOrphanTags();
         // Only after a successful write: a failed save must be retried, not skipped.
         lastSavedRef.current = {
           title: currentTitle,
@@ -615,6 +660,16 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
           color: currentColor,
           bodyJson: currentBodyJson,
         };
+        if (typedTags.length > 0) {
+          setNoteTags((prev) => {
+            const next = [...prev];
+            typedTags.forEach((tag) => {
+              if (!next.some((item) => item.id === tag.id)) next.push(tag);
+            });
+            return next;
+          });
+        }
+        if (saveTarget.id === note?.id) setTagIds(currentTags);
         if (bodyChanged) {
           await linkTasksToNote(saveTarget.id, currentBodyJson);
           refreshLinkedTasks();
@@ -818,6 +873,40 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
     setCoverPickerOpen(false);
     scheduleSave(0, { cover: '' });
   };
+
+  const handleToggleTag = (tagId: string) => {
+    setTagIds((current) => {
+      const next = current.includes(tagId)
+        ? current.filter((id) => id !== tagId)
+        : [...current, tagId];
+      scheduleSave(0, { tagIds: next });
+      return next;
+    });
+  };
+
+  const openTagPicker = (event: React.MouseEvent<HTMLElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    setTagPickerAnchor({
+      top: rect.top,
+      left: rect.left,
+      right: rect.right,
+      bottom: rect.bottom,
+      width: rect.width,
+      height: rect.height,
+    });
+    setTagPickerOpen(true);
+  };
+
+  const handleOpenTag = (tag: Tag) => {
+    openTagPage(tag.id);
+    handleClose();
+  };
+
+  /** The # menu already created the tag; attach it to this note as well. */
+  const handleInlineTagMention = useCallback((tag: Tag) => {
+    setNoteTags((prev) => (prev.some((item) => item.id === tag.id) ? prev : [...prev, tag]));
+    setTagIds((prev) => (prev.includes(tag.id) ? prev : [...prev, tag.id]));
+  }, []);
 
   const handleCoverUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -1774,13 +1863,15 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
               )}
 
               {noteIcon && (
-                <div className={`relative z-10 ${hasCover ? '-mt-8 mb-0.5' : 'mt-0.5'}`}>
+                <div className={`relative z-10 ${hasCover ? '-mt-10 mb-0.5' : 'mt-0.5'}`}>
                   <Popover open={iconPickerOpen} onOpenChange={setIconPickerOpen}>
                     <PopoverTrigger asChild>
                       <button
                         type="button"
                         title="تغییر آیکون"
-                        className="flex size-14 items-center justify-center rounded-xl text-[40px] leading-none transition-colors hover:bg-secondary/70"
+                        className={`flex size-16 items-center justify-center rounded-2xl p-2 text-[40px] leading-none transition-colors hover:bg-secondary/70 ${
+                          hasCover ? 'bg-background shadow-sm' : ''
+                        }`}
                       >
                         {NoteIconComponent ? (
                           <NoteIconComponent className="size-10" />
@@ -1835,6 +1926,36 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
                       <span className="truncate">{task.title?.trim() || 'بدون عنوان'}</span>
                     </button>
                   ))}
+                </div>
+              )}
+
+              {!isTemplateMode && (
+                <div className="mt-2.5 flex flex-wrap items-center gap-1.5 pb-1">
+                  <span className="flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
+                    <RiHashtag className="size-3" />
+                    برچسب‌ها
+                  </span>
+                  {tagIds.map((id) => {
+                    const tag = noteTags.find((item) => item.id === id);
+                    if (!tag) return null;
+                    return (
+                      <TagChip
+                        key={id}
+                        tag={tag}
+                        active
+                        title={`#${tag.name} — برای رفتن Ctrl+کلیک کن`}
+                        onOpen={handleOpenTag}
+                      />
+                    );
+                  })}
+                  <button
+                    type="button"
+                    onClick={openTagPicker}
+                    className="flex h-5 items-center gap-1 rounded-full px-1.5 text-[10.5px] text-muted-foreground transition-colors hover:bg-foreground/[0.05] hover:text-foreground"
+                  >
+                    <RiAddLine className="size-3" />
+                    برچسب
+                  </button>
                 </div>
               )}
             </div>
@@ -1916,6 +2037,7 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
                     setBodyJson(json);
                     scheduleSave(400, { bodyJson: json });
                   }}
+                  onTagMention={handleInlineTagMention}
                   placeholder="متن یادداشت را بنویسید یا / را برای دستورات تایپ کنید..."
                   editable
                   minHeight="220px"
@@ -1936,6 +2058,18 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
           />
         )}
       </div>
+
+      <TagPickerSheet
+        isOpen={tagPickerOpen}
+        onClose={() => setTagPickerOpen(false)}
+        selectedTagIds={tagIds}
+        onToggleTag={handleToggleTag}
+        onTagUpdated={(tag) =>
+          setNoteTags((prev) => prev.map((item) => (item.id === tag.id ? tag : item)))
+        }
+        variant={desktop ? 'popover' : 'sheet'}
+        anchorRect={tagPickerAnchor}
+      />
 
       {activeTask && (
         <TaskEditModal

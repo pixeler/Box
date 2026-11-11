@@ -27,7 +27,7 @@ interface OnboardingDialogProps {
   onClose: () => void;
 }
 
-const STEP_COUNT = 5;
+const STEP_COUNT = 6;
 const GOAL_CHOICES = [3, 5, 7, 10];
 /** A handful of palettes, one per mood, enough to pick without a theme gallery. */
 const THEME_CHOICES: ThemeId[] = [
@@ -139,7 +139,7 @@ export const OnboardingDialog: React.FC<OnboardingDialogProps> = ({
 
   const goNext = () => {
     // The last visible step may still hold a typed-but-not-added title.
-    if (step === 3 && draft.trim()) {
+    if (step === 4 && draft.trim()) {
       const title = draft.trim();
       setDraft('');
       if (drafts.length < MAX_STARTERS) setDrafts((current) => [...current, title]);
@@ -214,6 +214,49 @@ export const OnboardingDialog: React.FC<OnboardingDialogProps> = ({
           {step === 1 && (
             <>
               <h2 className="font-darvish text-[22px] font-semibold leading-8 text-foreground">
+                پروژه‌ها را ببین
+              </h2>
+              <p className="mt-1.5 text-[12px] leading-6 text-muted-foreground">
+                هر چیزی که بیشتر از یک کار است، می‌تواند یک پروژه باشد: کارها و
+                یادداشت‌هایش یک جا جمع می‌شوند و پیشرفتش خودکار حساب می‌شود.
+              </p>
+
+              <div className="mt-3 rounded-xl border border-border/70 bg-secondary/25 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[12px] font-medium text-foreground">
+                    راه‌اندازی ریلز
+                  </span>
+                  <span className="text-[11px] tabular-nums text-muted-foreground">۴۰٪</span>
+                </div>
+                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-foreground/10">
+                  <div className="h-full w-[40%] rounded-full bg-foreground/60" />
+                </div>
+                <p className="mt-1.5 text-[10.5px] text-muted-foreground">
+                  ۲ انجام‌شده · ۳ باز · ۵ یادداشت
+                </p>
+              </div>
+
+              <ul className="mt-3 flex flex-col gap-2">
+                {[
+                  'در ساخت باکس، نوع «پروژه» یا «هدف» را انتخاب کن.',
+                  'هر کار و یادداشتی که داخل پروژه بسازی، خودکار به آن وصل می‌شود.',
+                  'تب «برد» ستون‌های دلخواه دارد و کارت‌ها را می‌کشی؛ تب «کارها» فهرست ساده است.',
+                  'یک هدف، پیشرفت پروژه‌های زیرش را با هم نشان می‌دهد.',
+                ].map((line) => (
+                  <li key={line} className="flex items-start gap-2">
+                    <span className="mt-1 flex size-4 shrink-0 items-center justify-center rounded-full bg-foreground/10">
+                      <RiCheckLine className="size-2.5 text-foreground/70" />
+                    </span>
+                    <p className="text-[11.5px] leading-6 text-muted-foreground">{line}</p>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+
+          {step === 2 && (
+            <>
+              <h2 className="font-darvish text-[22px] font-semibold leading-8 text-foreground">
                 یک روز خوب چه شکلی است؟
               </h2>
               <p className="mt-1.5 text-[12px] leading-6 text-muted-foreground">
@@ -246,7 +289,7 @@ export const OnboardingDialog: React.FC<OnboardingDialogProps> = ({
             </>
           )}
 
-          {step === 2 && (
+          {step === 3 && (
             <>
               <h2 className="font-darvish text-[22px] font-semibold leading-8 text-foreground">
                 جعبه‌ات چه رنگی باشد؟
@@ -339,7 +382,7 @@ export const OnboardingDialog: React.FC<OnboardingDialogProps> = ({
             </>
           )}
 
-          {step === 3 && (
+          {step === 4 && (
             <>
               <h2 className="font-darvish text-[22px] font-semibold leading-8 text-foreground">
                 با چه کاری شروع می‌کنی؟
@@ -408,7 +451,7 @@ export const OnboardingDialog: React.FC<OnboardingDialogProps> = ({
             </>
           )}
 
-          {step === 4 && (
+          {step === 5 && (
             <>
               <h2 className="font-darvish text-[22px] font-semibold leading-8 text-foreground">
                 آماده‌ای
@@ -458,7 +501,7 @@ export const OnboardingDialog: React.FC<OnboardingDialogProps> = ({
             disabled={saving}
             className="flex h-10 items-center gap-1.5 rounded-xl bg-foreground px-5 text-[12.5px] font-semibold text-background transition-opacity hover:opacity-90 disabled:opacity-60"
           >
-            <span>{isLast ? 'شروع کنیم' : step === 3 ? 'ساختن و ادامه' : 'بعدی'}</span>
+            <span>{isLast ? 'شروع کنیم' : step === 4 ? 'ساختن و ادامه' : 'بعدی'}</span>
             {!isLast && <RiArrowLeftLine className="size-3.5" />}
           </button>
         </div>

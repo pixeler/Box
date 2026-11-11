@@ -7,10 +7,14 @@ import { DayStream } from './components/stream/DayStream';
 import { TasksView, type TaskRange } from './components/tasks/TasksView';
 import { PinnedSection } from './components/stream/PinnedSection';
 import { NotebookProvider, useNotebook } from './components/notebook/NotebookContext';
+import { TagsView } from './components/notebook/TagsView';
 import { NoteEditModal } from './components/notebook/LazyNoteEditModal';
 import type { SettingsSection } from './components/profile/ProfileView';
 import type { ActiveTab } from './components/navigation/BottomDock';
 import { ToastContainer } from './components/ui/Toast';
+import { AssistantDock } from './components/assistant/AssistantDock';
+import { startMcpBridge } from './lib/ai/mcpBridge';
+import { DATA_CHANGED_EVENT } from './lib/ai/refresh';
 import { FocusMiniBar, FocusTaskListener } from './components/focus/FocusMiniBar';
 
 // Heavy, non-first-screen views are split out of the boot bundle. They are
@@ -167,7 +171,7 @@ export function App() {
   const { route, canGoBack, canGoForward } = useRoute();
   const activeTab = route.tab;
   const setActiveTab = useCallback((tab: ActiveTab) => {
-    navigate({ tab, folderId: parseHash(window.location.hash).folderId, noteId: null });
+    navigate({ tab, folderId: parseHash(window.location.hash).folderId, noteId: null, section: null });
   }, []);
   // Initialize dynamically to today's actual Shamsi date
   const [selectedDateKey, setSelectedDateKey] = useState<string>(() => getTodayJalaliKey());
@@ -270,9 +274,13 @@ export function App() {
       setReviewTab('report');
       setReviewOpen(true);
     };
+    // Saving the assistant's key closes settings so its chat can open.
+    const closeSettings = () => setSettingsOpen(false);
     window.addEventListener('box:open-review', openReview);
+    window.addEventListener('box:close-settings', closeSettings);
     return () => {
       window.removeEventListener('box:open-review', openReview);
+      window.removeEventListener('box:close-settings', closeSettings);
     };
   }, []);
 
@@ -644,6 +652,20 @@ export function App() {
     });
   }, [fetchDayData, selectedDateKey]);
 
+  // The assistant and MCP clients write through the repositories, so their
+  // changes announce themselves here instead of waiting for a reload.
+  useEffect(() => {
+    const refresh = () => {
+      fetchDayData(selectedDateKey);
+    };
+    window.addEventListener(DATA_CHANGED_EVENT, refresh);
+    return () => window.removeEventListener(DATA_CHANGED_EVENT, refresh);
+  }, [fetchDayData, selectedDateKey]);
+
+  // The desktop shell hosts the MCP server; the tools live down here, so this
+  // bridge has to stay up for the whole session.
+  useEffect(() => startMcpBridge(), []);
+
   // Seeding and the first-run tour only run once the data has an owner.
   const lockedRef = useRef(locked);
   useEffect(() => {
@@ -720,6 +742,27 @@ export function App() {
     setActiveTab('day');
   };
 
+  // A task chip in the assistant's chat is a real link: it lands on the day the
+  // task belongs to and highlights it there.
+  useEffect(() => {
+    const openTask = (event: Event) => {
+      const detail = (event as CustomEvent<{ id?: string }>).detail;
+      if (!detail?.id) return;
+      void taskRepo.getById(detail.id).then((task) => {
+        if (!task) return;
+        setNewlyAddedTaskId(task.id);
+        window.setTimeout(() => {
+          setNewlyAddedTaskId((previous) => (previous === task.id ? null : previous));
+        }, 2200);
+        const dateKey = extractDateOnly(task.due_date || '');
+        if (dateKey) setSelectedDateKey(dateKey);
+        setActiveTab('day');
+      });
+    };
+    window.addEventListener('box:open-task', openTask);
+    return () => window.removeEventListener('box:open-task', openTask);
+  }, []);
+
   const calendarPane = (
     <div className="flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden">
       <CalendarView
@@ -745,7 +788,11 @@ export function App() {
         calendarPane
       ) : activeTab === 'notebook' ? (
         <div className="mx-auto flex h-full min-h-0 w-full max-w-[1000px] flex-1 flex-col overflow-hidden">
-          <NotebookView />
+          {route.section === 'tags' ? (
+            <TagsView />
+          ) : (
+            <NotebookView />
+          )}
         </div>
       ) : activeTab === 'focus' ? (
         <MobileScrollArea
@@ -946,6 +993,9 @@ export function App() {
 
       {/* Floating dynamic toast notification */}
       <ToastContainer />
+
+      {/* The assistant lives in the corner of every screen. */}
+      <AssistantDock />
 
       {/* A running focus session follows the user into every other section. */}
       <FocusMiniBar hidden={activeTab === 'focus'} onOpen={() => setActiveTab('focus')} />

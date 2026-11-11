@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Task, Tag } from '@/types/models';
 import { taskRepo, tagRepo } from '@/repositories';
 import { syncManager } from '@/lib/sync';
+import { DATA_CHANGED_EVENT } from '@/lib/ai/refresh';
 import { TaskItemRow } from '@/components/stream/TaskItemRow';
 import { TodoView } from '@/components/todo/TodoView';
 import { MobileScrollArea } from '@/components/layout/MobileScrollArea';
@@ -17,7 +18,27 @@ import {
 } from '@/lib/jalali';
 import { isTaskOccurringOnDate } from '@/lib/recurrence';
 import { Plus, CalendarDays } from 'lucide-react';
-import { RiArrowLeftSLine, RiArrowRightSLine, RiLayoutColumnLine, RiListUnordered } from '@remixicon/react';
+import {
+  RiArrowDownSLine,
+  RiArrowLeftSLine,
+  RiArrowRightSLine,
+  RiCalendar2Line,
+  RiCalendarEventLine,
+  RiCalendarLine,
+  RiCheckLine,
+  RiLayoutColumnLine,
+  RiListCheck3,
+  RiListUnordered,
+  RiSunLine,
+} from '@remixicon/react';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 
 /** The one place tasks live: a period, or the whole list. */
 export type TaskRange = 'today' | 'week' | 'month' | 'year' | 'all';
@@ -38,12 +59,12 @@ interface TasksViewProps {
   onTaskChanged?: () => void;
 }
 
-const RANGES: { id: TaskRange; label: string }[] = [
-  { id: 'today', label: 'روز' },
-  { id: 'week', label: 'هفته' },
-  { id: 'month', label: 'ماه' },
-  { id: 'year', label: 'سال' },
-  { id: 'all', label: 'همه' },
+const RANGES: { id: TaskRange; label: string; Icon: typeof RiSunLine }[] = [
+  { id: 'today', label: 'روز', Icon: RiSunLine },
+  { id: 'week', label: 'هفته', Icon: RiCalendarEventLine },
+  { id: 'month', label: 'ماه', Icon: RiCalendar2Line },
+  { id: 'year', label: 'سال', Icon: RiCalendarLine },
+  { id: 'all', label: 'همه', Icon: RiListCheck3 },
 ];
 
 interface TaskGroup {
@@ -174,6 +195,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
   const [periodView, setPeriodView] = useState<'list' | 'calendar'>(() =>
     readStored('box:tasks-period-view-mode', ['list', 'calendar'], 'calendar') as 'list' | 'calendar'
   );
+  const [rangeMenuOpen, setRangeMenuOpen] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -207,6 +229,15 @@ export const TasksView: React.FC<TasksViewProps> = ({
     void load();
     onTaskChanged?.();
   }, [load, onTaskChanged]);
+
+  // The assistant and MCP clients write behind this screen's back.
+  useEffect(() => {
+    const handler = () => {
+      void load();
+    };
+    window.addEventListener(DATA_CHANGED_EVENT, handler);
+    return () => window.removeEventListener(DATA_CHANGED_EVENT, handler);
+  }, [load]);
 
   const groups = useMemo<TaskGroup[]>(() => {
     const active = tasks.filter((task) => task.status !== 'dropped');
@@ -275,62 +306,8 @@ export const TasksView: React.FC<TasksViewProps> = ({
   const calendarRange = range === 'week' || range === 'month' || range === 'year';
   const showingCalendar = calendarRange && periodView === 'calendar';
 
-  const switchButton = (active: boolean) =>
-    `flex h-7 items-center gap-1.5 rounded-md px-2 text-[12px] font-medium transition-colors ${
-      active ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:text-foreground'
-    }`;
-
-  const switcher = calendarRange ? (
-    <div
-      role="group"
-      aria-label="نمای دوره"
-      className="flex h-8 items-center gap-0.5 rounded-lg border border-border/60 p-0.5"
-    >
-      <button
-        type="button"
-        onClick={() => changePeriodView('list')}
-        aria-pressed={periodView === 'list'}
-        className={switchButton(periodView === 'list')}
-      >
-        <RiListUnordered className="size-3.5 shrink-0" />
-        <span className="hidden sm:inline">فهرست</span>
-      </button>
-      <button
-        type="button"
-        onClick={() => changePeriodView('calendar')}
-        aria-pressed={periodView === 'calendar'}
-        className={switchButton(periodView === 'calendar')}
-      >
-        <CalendarDays className="size-3.5 shrink-0" />
-        <span className="hidden sm:inline">تقویم</span>
-      </button>
-    </div>
-  ) : range === 'all' ? (
-    <div
-      role="group"
-      aria-label="نمای کارها"
-      className="flex h-8 items-center gap-0.5 rounded-lg border border-border/60 p-0.5"
-    >
-      <button
-        type="button"
-        onClick={() => changeView('list')}
-        aria-pressed={view === 'list'}
-        className={switchButton(view === 'list')}
-      >
-        <RiListUnordered className="size-3.5 shrink-0" />
-        <span className="hidden sm:inline">لیست</span>
-      </button>
-      <button
-        type="button"
-        onClick={() => changeView('board')}
-        aria-pressed={view === 'board'}
-        className={switchButton(view === 'board')}
-      >
-        <RiLayoutColumnLine className="size-3.5 shrink-0" />
-        <span className="hidden sm:inline">تخته</span>
-      </button>
-    </div>
-  ) : null;
+  const currentRange = RANGES.find((item) => item.id === range) ?? RANGES[0];
+  const RangeIcon = currentRange.Icon;
 
   return (
     <div dir="rtl" className="flex min-h-0 w-full flex-1 flex-col">
@@ -339,25 +316,92 @@ export const TasksView: React.FC<TasksViewProps> = ({
       <header className="w-full shrink-0 px-5 pt-8 sm:px-6 sm:pt-10">
         <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
           {/* Right (start in RTL): the period switch. */}
-          <div className="no-scrollbar flex min-w-0 items-center gap-[2px] overflow-x-auto">
-            {RANGES.map((item) => {
-              const active = item.id === range;
-              return (
+          <div className="flex min-w-0 items-center">
+            <DropdownMenu open={rangeMenuOpen} onOpenChange={setRangeMenuOpen}>
+              <DropdownMenuTrigger asChild>
                 <button
-                  key={item.id}
                   type="button"
-                  onClick={() => onRangeChange(item.id)}
-                  aria-pressed={active}
-                  className={`h-8 min-w-[52px] shrink-0 rounded-full px-2.5 text-center text-[12px] font-medium transition-colors ${
-                    active
-                      ? 'bg-foreground text-background'
-                      : 'text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground'
-                  }`}
+                  aria-label="انتخاب دوره و نما"
+                  className="flex h-8 items-center gap-1.5 rounded-lg border border-border/70 bg-card/70 px-2.5 text-[12px] font-medium text-foreground outline-none transition-colors hover:bg-secondary/60"
                 >
-                  {item.label}
+                  <RangeIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                  <span>{currentRange.label}</span>
+                  <RiArrowDownSLine className="size-3.5 shrink-0 text-muted-foreground" />
                 </button>
-              );
-            })}
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" sideOffset={6} className="w-[300px] p-1.5" style={{ zIndex: 700 }}>
+                <DropdownMenuLabel className="px-1.5 py-1 text-[10px] font-medium text-subtle">
+                  دوره
+                </DropdownMenuLabel>
+                <div
+                  role="group"
+                  aria-label="انتخاب دوره"
+                  className="grid grid-cols-5 gap-0.5 rounded-xl bg-secondary/60 p-0.5"
+                >
+                  {RANGES.map((item) => {
+                    const active = item.id === range;
+                    const Icon = item.Icon;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          onRangeChange(item.id);
+                          setRangeMenuOpen(false);
+                        }}
+                        aria-pressed={active}
+                        className={`flex min-w-0 flex-col items-center gap-1.5 rounded-[9px] px-1 py-2 text-[10.5px] font-medium transition-colors ${
+                          active
+                            ? 'bg-card text-foreground shadow-sm'
+                            : 'text-muted-foreground hover:bg-card/50 hover:text-foreground'
+                        }`}
+                      >
+                        <Icon className="size-4 shrink-0" />
+                        <span className="truncate">{item.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {(calendarRange || range === 'all') && <DropdownMenuSeparator />}
+
+                {calendarRange && (
+                  <>
+                    <DropdownMenuLabel className="px-2 py-1 text-[10px] font-medium text-subtle">
+                      نما
+                    </DropdownMenuLabel>
+                    <DropdownMenuItem onClick={() => changePeriodView('calendar')}>
+                      <CalendarDays className="size-3.5 text-muted-foreground" />
+                      <span>تقویم</span>
+                      {periodView === 'calendar' && <RiCheckLine className="ms-auto size-3.5" />}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => changePeriodView('list')}>
+                      <RiListUnordered className="size-3.5 text-muted-foreground" />
+                      <span>فهرست</span>
+                      {periodView === 'list' && <RiCheckLine className="ms-auto size-3.5" />}
+                    </DropdownMenuItem>
+                  </>
+                )}
+
+                {range === 'all' && (
+                  <>
+                    <DropdownMenuLabel className="px-2 py-1 text-[10px] font-medium text-subtle">
+                      نما
+                    </DropdownMenuLabel>
+                    <DropdownMenuItem onClick={() => changeView('list')}>
+                      <RiListUnordered className="size-3.5 text-muted-foreground" />
+                      <span>لیست</span>
+                      {view === 'list' && <RiCheckLine className="ms-auto size-3.5" />}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => changeView('board')}>
+                      <RiLayoutColumnLine className="size-3.5 text-muted-foreground" />
+                      <span>تخته</span>
+                      {view === 'board' && <RiCheckLine className="ms-auto size-3.5" />}
+                    </DropdownMenuItem>
+                  </>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
 
           {/* Centre: the period itself. The arrows hug the title, so the title
@@ -401,7 +445,6 @@ export const TasksView: React.FC<TasksViewProps> = ({
 
           {/* Left (end): how this period is shown, and the way in to add. */}
           <div className="flex items-center justify-end gap-1.5">
-            {switcher}
             <button
               type="button"
               onClick={onOpenAdd}

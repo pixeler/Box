@@ -37,7 +37,11 @@ export interface EventRepository {
 }
 
 export interface TagRepository {
-  getOrCreate(name: string, source?: 'manual' | 'ai'): Promise<Tag>;
+  create(tag: Omit<Tag, 'id' | 'created_at' | 'updated_at'>): Promise<Tag>;
+  update(id: string, patch: Partial<Tag>): Promise<Tag>;
+  getById(id: string): Promise<Tag | null>;
+  getByName(name: string): Promise<Tag | null>;
+  getOrCreate(name: string, source?: Tag['source']): Promise<Tag>;
   listAll(): Promise<Tag[]>;
 }
 

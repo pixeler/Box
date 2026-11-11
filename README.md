@@ -54,6 +54,17 @@ in the middle of a note you are writing.
 - Jalali (Persian) calendar with month, week and day views.
 - A **day stream** that merges notes, tasks and events into one timeline.
 
+### Assistant and MCP
+- A **floating assistant** in the corner of the app, powered by a model of your
+  own: Gemini's free tier, OpenAI, OpenRouter, or any server that speaks the
+  OpenAI protocol. It reads your tasks and notes and can create, edit and
+  delete them.
+- A **local MCP server** in the desktop build, so any MCP client (Claude
+  Desktop, Cursor, and others) can work with the same tools against the same
+  data at `http://127.0.0.1:7331/mcp`, using a per-install bearer token.
+- Your API key and the MCP token never leave the device; nothing is proxied
+  through a Box server.
+
 ### Focus
 - Pomodoro-style sessions with ambient soundscapes, a taskbar badge on Windows
   and a focus history you can actually learn from.
@@ -189,6 +200,16 @@ security related, please read [SECURITY.md](SECURITY.md) first.
 #### تقویم
 - تقویم **شمسی** با نمای ماه، هفته و روز.
 - **جریان روز** که یادداشت‌ها، کارها و رویدادها را در یک تایم‌لاین ادغام می‌کند.
+
+#### دستیار و MCP
+- **دستیار شناور** در گوشهٔ برنامه با مدل خودت: سطح رایگان Gemini، OpenAI،
+  OpenRouter یا هر سروری که پروتکل OpenAI را می‌فهمد. کارها و یادداشت‌ها را
+  می‌خواند و می‌تواند بسازد، ویرایش و حذف کند.
+- **سرور MCP محلی** در نسخهٔ دسکتاپ، تا هر کلاینت MCP (Claude Desktop، Cursor و
+  دیگران) با همان مجموعهٔ ابزار و همان داده‌ها کار کند، از طریق
+  `http://127.0.0.1:7331/mcp` و یک توکن مخصوص همین نصب.
+- کلید API و توکن MCP از دستگاه خودت بیرون نمی‌روند؛ هیچ درخواستی از سرور باکس
+  عبور نمی‌کند.
 
 #### تمرکز
 - جلسه‌های پومودورو با صداهای محیطی، نشان روی تسک‌بار ویندوز و تاریخچهٔ تمرکزی که

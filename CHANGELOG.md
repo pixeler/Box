@@ -7,6 +7,15 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Added
+- A floating assistant that runs on the user's own model key (Gemini's free
+  tier, OpenAI, OpenRouter or any OpenAI-compatible server). It reads tasks and
+  notes and can create, edit and delete them through one shared tool layer.
+- A local, token-protected **MCP server** in the desktop build, so any MCP
+  client works with the same tools and the same data.
+- A **دستیار و MCP** settings section, and a first-run explanation that links
+  straight to a free Google AI Studio key.
+
 ## [0.3.0] - 2026-11-08
 
 ### Added

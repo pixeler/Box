@@ -6,11 +6,17 @@ import type { ActiveTab } from '@/components/navigation/BottomDock';
  * packaged window (`file://`) without registering a custom protocol, and it
  * gives back/forward, deep links and note URLs for free.
  */
+export type NotebookSection = 'tags';
+
 export interface AppRoute {
   tab: ActiveTab;
   /** Notebook folder: null = root, 'all_notes', or a box id. */
   folderId: string | null | 'all_notes';
   noteId: string | null;
+  /** A notebook page that is not a folder: all tags. */
+  section?: NotebookSection | null;
+  /** The focused tag on the tags page; drives deep links and back/forward. */
+  tagId?: string | null;
 }
 
 const TABS: ActiveTab[] = ['day', 'calendar', 'todo', 'focus', 'notebook'];
@@ -23,6 +29,9 @@ const folderFromParam = (value: string | null): AppRoute['folderId'] => {
   return value === 'all' ? 'all_notes' : decodeURIComponent(value);
 };
 
+const sectionFromParam = (value: string | null): NotebookSection | null =>
+  value === 'tags' ? value : null;
+
 export const parseHash = (hash: string): AppRoute => {
   const raw = hash.replace(/^#/, '').replace(/^\/+/, '');
   const [path = '', query = ''] = raw.split('?');
@@ -32,6 +41,16 @@ export const parseHash = (hash: string): AppRoute => {
   if (!head) return { tab: 'day', folderId: null, noteId: null };
 
   if (head === 'notes') {
+    const section = sectionFromParam(params.get('section'));
+    if (section) {
+      return {
+        tab: 'notebook',
+        folderId: null,
+        noteId: null,
+        section,
+        tagId: section === 'tags' ? params.get('tag') : null,
+      };
+    }
     const folderId = folderFromParam(params.get('folder'));
     if (second === 'all') return { tab: 'notebook', folderId: 'all_notes', noteId: null };
     if (second === 'folder' && third) {
@@ -55,6 +74,10 @@ export const buildHash = (route: AppRoute): string => {
         : '';
     return `#/notes/${encodeURIComponent(route.noteId)}${folder ? `?folder=${folder}` : ''}`;
   }
+  if (route.section === 'tags' && route.tagId) {
+    return `#/notes?section=tags&tag=${encodeURIComponent(route.tagId)}`;
+  }
+  if (route.section) return `#/notes?section=${route.section}`;
   if (route.folderId === 'all_notes') return '#/notes/all';
   if (route.folderId) return `#/notes/folder/${encodeURIComponent(route.folderId)}`;
   return '#/notes';

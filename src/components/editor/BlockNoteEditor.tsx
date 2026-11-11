@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useCreateBlockNote, SuggestionMenuController, getDefaultReactSlashMenuItems, FormattingToolbar, FormattingToolbarController, getFormattingToolbarItems } from '@blocknote/react';
+import { useCreateBlockNote, SuggestionMenuController, getDefaultReactSlashMenuItems, FormattingToolbar, FormattingToolbarController, getFormattingToolbarItems, type SuggestionMenuProps } from '@blocknote/react';
 import { SlashMenu, type SlashItem } from './SlashMenu';
 import { BlockNoteView } from '@blocknote/mantine';
 import { BlockNoteSchema, defaultBlockSpecs } from '@blocknote/core';
@@ -9,9 +9,13 @@ import { TaskAddBlock, TaskListBlock } from './TaskAddBlock';
 import { BookmarkBlock, isBareUrl } from './BookmarkBlock';
 import { BlockHoverHandles } from './BlockHoverHandles';
 import { SelectionColorButton } from './EditorColorMenu';
+import { AiTextMenu } from './AiTextMenu';
 import { TaskPickerPanel, type TaskPickerAnchor } from './TaskPickerPanel';
-import type { Task } from '@/types/models';
-import { RiBookmarkLine, RiTaskLine } from '@remixicon/react';
+import type { Tag, Task } from '@/types/models';
+import { tagRepo } from '@/repositories';
+import { getTagColor, TAG_COLOR_PRESETS } from '@/components/tags/tagTheme';
+import { DATA_CHANGED_EVENT } from '@/lib/ai/refresh';
+import { RiAddLine, RiBookmarkLine, RiHashtag, RiTaskLine } from '@remixicon/react';
 
 // Import required BlockNote styles
 import '@blocknote/mantine/style.css';
@@ -27,6 +31,8 @@ interface BlockNoteEditorProps {
   className?: string;
   editable?: boolean;
   autoFocus?: boolean;
+  /** A #tag picked in the editor, so the note can attach it immediately. */
+  onTagMention?: (tag: Tag) => void;
 }
 
 const schema = BlockNoteSchema.create({
@@ -44,6 +50,93 @@ const OVERDUE_TOKEN = '{{overdue_tasks}}';
 /** Left in a note body by older builds, which exported the card's loading text. */
 const TASK_LEAK = 'در حال بارگذاری تسک...';
 const TASK_TOKENS = new Set([TODAY_TOKEN, OVERDUE_TOKEN]);
+/** BlockNote stores custom text colours as data attributes; map them back to CSS. */
+const TAG_COLOR_CSS = TAG_COLOR_PRESETS.map(
+  (preset) =>
+    `.blocknote-editor-wrapper [data-style-type="textColor"][data-value="${preset.dot}"] { color: ${preset.dot}; }`
+).join('\n');
+
+interface TagSuggestionItem {
+  id: string;
+  name: string;
+  description?: string;
+  isNew?: boolean;
+}
+
+/** The # menu: existing tags, filtered by what follows the hash, plus creation. */
+const TagSuggestionMenu: React.FC<SuggestionMenuProps<TagSuggestionItem>> = ({
+  items,
+  selectedIndex,
+  onItemClick,
+}) => {
+  if (!items.length) {
+    return (
+      <div
+        dir="rtl"
+        id="bn-suggestion-menu"
+        className="w-[270px] max-w-[86vw] rounded-xl border border-border/70 bg-popover p-2 shadow-xl"
+      >
+        <p className="px-2 py-1.5 text-[11.5px] text-muted-foreground">
+          نام برچسب را بنویس تا ساخته شود
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      dir="rtl"
+      id="bn-suggestion-menu"
+      role="listbox"
+      aria-label="انتخاب برچسب"
+      className="w-[270px] max-w-[86vw] overflow-hidden rounded-xl border border-border/70 bg-popover p-1 shadow-xl"
+    >
+      <div className="px-2 pb-0.5 pt-1.5 text-[10px] font-medium tracking-tight text-muted-foreground/75">
+        برچسب‌ها
+      </div>
+      <div className="max-h-[264px] overflow-y-auto overscroll-contain">
+        {items.map((item, index) => {
+          const selected = selectedIndex === index;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              id={`bn-suggestion-menu-item-${index}`}
+              role="option"
+              aria-selected={selected}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => onItemClick?.(item)}
+              className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-right transition-colors ${
+                selected ? 'bg-foreground/[0.07]' : 'hover:bg-foreground/[0.04]'
+              }`}
+            >
+              {item.isNew ? (
+                <RiAddLine className="size-3.5 shrink-0 text-foreground/65" />
+              ) : (
+                <RiHashtag className="size-3.5 shrink-0 text-foreground/45" />
+              )}
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[12.5px] leading-5 text-foreground">
+                  {item.name}
+                </span>
+                {item.description && (
+                  <span className="block truncate text-[10px] leading-4 text-muted-foreground">
+                    {item.description}
+                  </span>
+                )}
+              </span>
+              {item.isNew && (
+                <span className="shrink-0 rounded-full bg-foreground/[0.06] px-1.5 py-0.5 text-[9.5px] text-muted-foreground">
+                  جدید
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
 
 /** The block's text, but only when it holds nothing but text. */
 const blockPlainText = (block: { content?: unknown }): string => {
@@ -80,6 +173,7 @@ export const BlockNoteEditor: React.FC<BlockNoteEditorProps> = ({
   className = '',
   editable = true,
   autoFocus = false,
+  onTagMention,
 }) => {
   const isLoadedRef = useRef(false);
   // Content from props is applied exactly once per mounted editor: the note
@@ -189,6 +283,79 @@ export const BlockNoteEditor: React.FC<BlockNoteEditorProps> = ({
     });
   };
 
+  /** Paints every known #tag in the document with its own colour. */
+  const colorizeHashtags = async () => {
+    let all: Tag[] = [];
+    try {
+      all = await tagRepo.listAll();
+    } catch (error) {
+      console.error('Failed to load tags for colouring:', error);
+      return;
+    }
+
+    const colors = new Map(
+      all.map((tag) => [tag.name.toLocaleLowerCase('fa'), getTagColor(tag).dot])
+    );
+    const updates: Array<{ block: any; content: any[] }> = [];
+    const pattern = /#([\p{L}\p{N}_\u200c-]+)/gu;
+
+    for (const block of editor.document) {
+      const content = (Array.isArray(block.content) ? block.content : []) as Array<{
+        type?: string;
+        text?: string;
+        styles?: Record<string, unknown>;
+      }>;
+      if (!content.some((node) => node.type === 'text' && (node.text || '').includes('#'))) continue;
+
+      const next: any[] = [];
+      let changed = false;
+
+      for (const node of content) {
+        if (node.type !== 'text' || !node.text) {
+          next.push(node);
+          continue;
+        }
+
+        const text = node.text;
+        let cursor = 0;
+        let match: RegExpExecArray | null;
+        pattern.lastIndex = 0;
+
+        while ((match = pattern.exec(text))) {
+          const color = colors.get(match[1].toLocaleLowerCase('fa'));
+          if (!color) continue;
+
+          if (match.index > cursor) {
+            next.push({ ...node, text: text.slice(cursor, match.index) });
+          }
+          next.push({
+            type: 'text',
+            text: match[0],
+            styles: { ...(node.styles || {}), textColor: color },
+          });
+          cursor = match.index + match[0].length;
+          changed = true;
+        }
+
+        if (!changed || cursor === 0) {
+          next.push(node);
+          continue;
+        }
+        if (cursor < text.length) next.push({ ...node, text: text.slice(cursor) });
+      }
+
+      if (changed) updates.push({ block, content: next });
+    }
+
+    for (const { block, content } of updates) {
+      try {
+        editor.updateBlock(block, { content });
+      } catch (error) {
+        console.error('Failed to colour a hashtag:', error);
+      }
+    }
+  };
+
   // Load initial content (JSON blocks first, then markdown) once editor is ready
   useEffect(() => {
     if (!editor) return;
@@ -242,7 +409,10 @@ export const BlockNoteEditor: React.FC<BlockNoteEditorProps> = ({
     }
 
     contentAppliedRef.current = true;
-    if (isLoadedRef.current) void hydrateTaskTokens();
+    void (async () => {
+      if (isLoadedRef.current) await hydrateTaskTokens();
+      await colorizeHashtags();
+    })();
 
     if (autoFocus) {
       setTimeout(() => {
@@ -250,6 +420,16 @@ export const BlockNoteEditor: React.FC<BlockNoteEditorProps> = ({
       }, 60);
     }
   }, [editor, initialContent, initialContentJson, autoFocus]);
+
+  // A tag colour can change from its preview; repaint open notes too.
+  useEffect(() => {
+    const refresh = () => {
+      if (editor.domElement?.contains(document.activeElement)) return;
+      void colorizeHashtags();
+    };
+    window.addEventListener(DATA_CHANGED_EVENT, refresh);
+    return () => window.removeEventListener(DATA_CHANGED_EVENT, refresh);
+  }, [editor]);
 
   // Track editor changes and export both markdown (for previews) and block JSON
   useEffect(() => {
@@ -345,6 +525,67 @@ export const BlockNoteEditor: React.FC<BlockNoteEditorProps> = ({
       !active || active === document.body || !!active.closest?.('[data-task-picker]');
     setTaskPickerAnchor(null);
     if (focusWasInPicker) editor.focus();
+  };
+
+  /** Tags offered after #, filtered by the name or description. */
+  const getTagItems = async (query: string): Promise<TagSuggestionItem[]> => {
+    let all: Tag[] = [];
+    try {
+      all = await tagRepo.listAll();
+    } catch (error) {
+      console.error('Failed to load tags for the # menu:', error);
+    }
+
+    const q = query.trim().replace(/^#/, '').toLocaleLowerCase('fa');
+    const candidate = query.trim().replace(/^#/, '').split(/\s+/)[0] || '';
+    const candidateKey = candidate.toLocaleLowerCase('fa');
+    const matches: TagSuggestionItem[] = all
+      .filter(
+        (tag) =>
+          !q ||
+          tag.name.toLocaleLowerCase('fa').includes(q) ||
+          (tag.description || '').toLocaleLowerCase('fa').includes(q)
+      )
+      .sort(
+        (a, b) =>
+          Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) ||
+          a.name.localeCompare(b.name, 'fa')
+      )
+      .slice(0, 8)
+      .map((tag) => ({
+        id: tag.id,
+        name: tag.name,
+        description: tag.description,
+        isNew: false,
+      }));
+
+    if (candidate && !all.some((tag) => tag.name.toLocaleLowerCase('fa') === candidateKey)) {
+      matches.unshift({ id: `new-${candidateKey}`, name: candidate, isNew: true });
+    }
+    return matches;
+  };
+
+  const insertTagMention = async (item: TagSuggestionItem) => {
+    const name = item.name.trim().replace(/^#/, '').trim();
+    if (!name) return;
+
+    let tag: Tag | null = null;
+    try {
+      tag = await tagRepo.getOrCreate(name, 'inline');
+    } catch (error) {
+      console.error('Failed to create the typed tag:', error);
+    }
+
+    // clearQuery() has already removed the typed # and query; insert the real
+    // hashtag at the caret with the tag's colour, then attach it immediately.
+    editor.insertInlineContent([
+      {
+        type: 'text',
+        text: `#${name} `,
+        styles: tag ? { textColor: getTagColor(tag).dot } : {},
+      },
+    ]);
+    if (tag) onTagMention?.(tag);
   };
 
   /** The block a task list belongs to, found again after the picker took focus. */
@@ -541,6 +782,7 @@ export const BlockNoteEditor: React.FC<BlockNoteEditorProps> = ({
       className={`blocknote-editor-wrapper text-right ${className}`}
       style={{ minHeight }}
     >
+      <style>{TAG_COLOR_CSS}</style>
       <BlockNoteView
         editor={editor}
         theme={isDark ? 'dark' : 'light'}
@@ -553,11 +795,18 @@ export const BlockNoteEditor: React.FC<BlockNoteEditorProps> = ({
           getItems={getSlashItems}
           suggestionMenuComponent={SlashMenu}
         />
+        <SuggestionMenuController
+          triggerCharacter="#"
+          getItems={getTagItems}
+          suggestionMenuComponent={TagSuggestionMenu}
+          onItemClick={insertTagMention}
+        />
         <FormattingToolbarController
           formattingToolbar={() => (
             <FormattingToolbar>
               {getFormattingToolbarItems().filter((item) => item.key !== 'colorStyleButton')}
               <SelectionColorButton />
+              <AiTextMenu />
             </FormattingToolbar>
           )}
         />

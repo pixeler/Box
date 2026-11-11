@@ -4,6 +4,7 @@ import type { TaskRepository } from '../interfaces';
 import { getTodayJalaliKey, extractDateOnly } from '@/lib/jalali';
 import { isTaskOccurringOnDate } from '@/lib/recurrence';
 import { markIdAsDeleted } from '@/lib/storage';
+import { pruneOrphanTags } from '@/lib/tagLifecycle';
 
 export class DexieTaskRepository implements TaskRepository {
   async create(taskData: Omit<Task, 'id' | 'created_at' | 'updated_at'>): Promise<Task> {
@@ -163,6 +164,7 @@ export class DexieTaskRepository implements TaskRepository {
   async softDelete(id: string): Promise<void> {
     await this.update(id, { status: 'dropped' });
     markIdAsDeleted(id);
+    await pruneOrphanTags();
   }
 
   async skipDate(id: string, dateKey: string): Promise<Task> {

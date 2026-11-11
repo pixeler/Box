@@ -1,3 +1,31 @@
+export interface McpStatus {
+  available: boolean;
+  enabled: boolean;
+  running: boolean;
+  port: number | null;
+  url: string | null;
+  token: string | null;
+  error?: string | null;
+}
+
+export interface McpToolDescriptor {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+}
+
+/** The local MCP server, present only inside the desktop shell. */
+export interface McpBridge {
+  getStatus: () => Promise<McpStatus>;
+  setEnabled: (enabled: boolean) => Promise<McpStatus>;
+  rotateToken: () => Promise<McpStatus>;
+  setTools: (tools: McpToolDescriptor[]) => void;
+  onToolCall: (
+    callback: (payload: { id: string; name: string; args: unknown }) => void | Promise<void>
+  ) => () => void;
+  result: (id: string, result: unknown) => void;
+}
+
 export interface DesktopBridge {
   platform: string;
   minimize: () => void;
@@ -18,6 +46,8 @@ export interface DesktopBridge {
     html: string,
     fileName: string
   ) => Promise<{ saved: boolean; canceled?: boolean; filePath?: string; error?: string }>;
+  /** Local MCP server for connecting any model to the app's data. */
+  mcp?: McpBridge;
 }
 
 declare global {

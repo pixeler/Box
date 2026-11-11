@@ -16,6 +16,10 @@ import {
 import { useMediaQuery } from '@/lib/device';
 import { JalaliDatePicker } from '@/components/calendar/LazyJalaliDatePicker';
 import { TagPickerSheet } from '../pickers/TagPickerSheet';
+import { TagChip } from '@/components/tags/TagChip';
+import { openTagPage } from '@/lib/tagNavigation';
+import { extractHashtags } from '@/lib/hashtags';
+import { dropUnmentionedInlineTags, pruneOrphanTags } from '@/lib/tagLifecycle';
 import { PriorityPickerSheet } from '../pickers/PriorityPickerSheet';
 import { BoxPickerSheet } from '../pickers/BoxPickerSheet';
 import { NoteLinkPickerSheet } from '../pickers/NoteLinkPickerSheet';
@@ -115,6 +119,27 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
   const saveTimerRef = useRef<NodeJS.Timeout | null>(null);
   const prevTaskIdRef = useRef(task?.id);
   const prevIsOpenRef = useRef(isOpen);
+
+  /** A #tag typed in a task's title or notes is a real tag, like in a note. */
+  const ensureTypedTags = useCallback(
+    async (text: string, current: string[]): Promise<{ ids: string[]; tags: Tag[] }> => {
+      const names = extractHashtags(text);
+      if (names.length === 0) return { ids: current, tags: [] };
+      const ids = [...current];
+      const created: Tag[] = [];
+      for (const name of names) {
+        try {
+          const tag = await tagRepo.getOrCreate(name, 'inline');
+          if (!ids.includes(tag.id)) ids.push(tag.id);
+          created.push(tag);
+        } catch (error) {
+          console.error('Failed to create a typed tag:', error);
+        }
+      }
+      return { ids, tags: created };
+    },
+    []
+  );
 
   // The desktop window needs room for two panes; below that the bottom sheet stays.
   const isWindow = useMediaQuery('(min-width: 768px)');
@@ -234,8 +259,13 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
         JSON.stringify(linkedNoteIds) !== JSON.stringify(lastSavedRef.current.linkedNoteIds);
 
       if (needsFinalSave && currentTitle) {
-        taskRepo
-          .update(task.id, {
+        void (async () => {
+          const typed = await ensureTypedTags(`${currentTitle}\n${description}`, tagIds);
+          const finalTagIds = await dropUnmentionedInlineTags(
+            typed.ids,
+            new Set(typed.tags.map((tag) => tag.id))
+          );
+          await taskRepo.update(task.id, {
             title: currentTitle,
             description,
             due_date: dueDate || undefined,
@@ -245,14 +275,21 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
             recurrence_start_date: recurrenceStartDate || undefined,
             recurrence_end_date: recurrenceEndDate || undefined,
             priority,
-            tag_ids: tagIds,
+            tag_ids: finalTagIds,
             box_id: selectedBox || null,
             reminder: reminder || undefined,
             subtasks: cleanSubtasks(subtasks),
             linked_note_ids: linkedNoteIds,
-          })
-          .then(() => onSaved())
-          .catch((err) => console.error('Final save on close failed:', err));
+          });
+          if (typed.tags.length > 0) {
+            setTagsMap((prev) => {
+              const next = { ...prev };
+              typed.tags.forEach((tag) => (next[tag.id] = tag));
+              return next;
+            });
+          }
+          onSaved();
+        })().catch((err) => console.error('Final save on close failed:', err));
       }
     }
 
@@ -278,6 +315,7 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
     reminder,
     subtasks,
     linkedNoteIds,
+    ensureTypedTags,
     onClose,
     onSaved,
   ]);
@@ -320,7 +358,7 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
       const newRecEnd = updates.recurrenceEndDate !== undefined ? updates.recurrenceEndDate : recurrenceEndDate;
       const newPriority =
         updates.priority !== undefined ? updates.priority ?? undefined : priority;
-      const newTagIds = updates.tagIds !== undefined ? updates.tagIds : tagIds;
+      let newTagIds = updates.tagIds !== undefined ? updates.tagIds : tagIds;
       const newBoxId = updates.boxId !== undefined ? updates.boxId : selectedBox;
       const newReminder = updates.reminder !== undefined ? updates.reminder : reminder;
       const newTimeOfDay = updates.timeOfDay !== undefined ? updates.timeOfDay : timeOfDay;
@@ -329,6 +367,13 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
         updates.linkedNoteIds !== undefined ? updates.linkedNoteIds : linkedNoteIds;
 
       if (!newTitle) return;
+
+      const typed = await ensureTypedTags(`${newTitle}\n${newDesc}`, newTagIds);
+      newTagIds = await dropUnmentionedInlineTags(
+        typed.ids,
+        new Set(typed.tags.map((tag) => tag.id))
+      );
+      const removedTags = lastSavedRef.current.tagIds.some((id) => !newTagIds.includes(id));
 
       const changed =
         newTitle !== lastSavedRef.current.title ||
@@ -362,6 +407,18 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
           subtasks: cleanSubtasks(newSubtasks),
           linked_note_ids: newLinkedNoteIds,
         });
+        if (removedTags) await pruneOrphanTags();
+
+        if (typed.tags.length > 0) {
+          setTagsMap((prev) => {
+            const next = { ...prev };
+            typed.tags.forEach((tag) => (next[tag.id] = tag));
+            return next;
+          });
+        }
+        if (newTagIds.length !== tagIds.length || newTagIds.some((id) => !tagIds.includes(id))) {
+          setTagIds(newTagIds);
+        }
 
         lastSavedRef.current = {
           title: newTitle,
@@ -397,6 +454,7 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
       timeOfDay,
       subtasks,
       linkedNoteIds,
+      ensureTypedTags,
       onSaved,
     ]
   );
@@ -883,6 +941,7 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
         onClose={() => setTagPickerOpen(false)}
         selectedTagIds={tagIds}
         onToggleTag={handleToggleTag}
+        onTagUpdated={(tag) => setTagsMap((prev) => ({ ...prev, [tag.id]: tag }))}
       />
 
       {/* Priority Picker Sheet */}
@@ -1133,30 +1192,41 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
         </div>
 
         {/* Row 8: Labels / Tags */}
-        <button
-          type="button"
-          onClick={openTagPicker}
-          className="flex w-full items-center justify-between p-3.5 text-right transition-colors hover:bg-muted/40 cursor-pointer dark:hover:bg-white/5"
-        >
-          <div className="flex items-center gap-3">
+        <div className="flex w-full items-center justify-between gap-3 p-3.5 text-right">
+          <div className="flex min-w-0 items-center gap-3">
             <RiPriceTag3Line className="size-4 shrink-0 text-muted-foreground" />
-            <div className="flex flex-wrap items-center gap-1.5">
-              {selectedTags.length > 0 ? (
-                selectedTags.map((t) => (
-                  <span
-                    key={t.id}
-                    className="rounded-full border border-border/60 bg-secondary px-2.5 py-0.5 text-xs font-medium text-secondary-foreground"
-                  >
-                    #{t.name}
-                  </span>
-                ))
-              ) : (
-                <span className="text-sm text-muted-foreground">برچسب‌ها</span>
-              )}
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              {selectedTags.map((tag) => (
+                <TagChip
+                  key={tag.id}
+                  tag={tag}
+                  active
+                  title={`#${tag.name} — برای رفتن Ctrl+کلیک کن`}
+                  onClick={openTagPicker}
+                  onOpen={(picked) => {
+                    handleClose();
+                    openTagPage(picked.id);
+                  }}
+                />
+              ))}
+              <button
+                type="button"
+                onClick={openTagPicker}
+                className="flex h-5 items-center gap-1 rounded-full border border-dashed border-border/70 px-2 text-[10.5px] text-muted-foreground transition-colors hover:border-border hover:text-foreground"
+              >
+                <RiAddLine className="size-3" />
+                {selectedTags.length === 0 ? 'برچسب' : 'بیشتر'}
+              </button>
             </div>
           </div>
-          <span className="text-xs text-muted-foreground">افزودن برچسب</span>
-        </button>
+          <button
+            type="button"
+            onClick={openTagPicker}
+            className="shrink-0 text-xs text-muted-foreground transition-colors hover:text-foreground"
+          >
+            مدیریت برچسب‌ها
+          </button>
+        </div>
 
         {/* Row 9: Reminder */}
         <button
@@ -1425,33 +1495,51 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={openTagPicker}
-          className="group w-full border-b border-border/50 px-4 py-3 text-right transition-colors hover:bg-foreground/[0.03] cursor-pointer"
-        >
+        <div className="group w-full border-b border-border/50 px-4 py-3">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-medium text-muted-foreground">برچسب‌ها</span>
-            <RiArrowLeftSLine className="size-3.5 text-muted-foreground/40 opacity-0 transition-opacity group-hover:opacity-100" />
+            <button
+              type="button"
+              onClick={openTagPicker}
+              className="text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+            >
+              برچسب‌ها
+            </button>
+            <button
+              type="button"
+              onClick={openTagPicker}
+              aria-label="افزودن برچسب"
+              className="flex size-5 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+            >
+              <RiAddLine className="size-3.5" />
+            </button>
           </div>
           <div className="mt-1 flex min-h-[22px] flex-wrap items-center gap-1.5">
             {selectedTags.length > 0 ? (
-              selectedTags.map((t) => (
-                <span
-                  key={t.id}
-                  className="rounded-full border border-border/60 bg-secondary px-2 py-0.5 text-[11px] font-medium text-secondary-foreground"
-                >
-                  #{t.name}
-                </span>
+              selectedTags.map((tag) => (
+                <TagChip
+                  key={tag.id}
+                  tag={tag}
+                  active
+                  title={`#${tag.name} — برای رفتن Ctrl+کلیک کن`}
+                  onClick={openTagPicker}
+                  onOpen={(picked) => {
+                    handleClose();
+                    openTagPage(picked.id);
+                  }}
+                />
               ))
             ) : (
-              <div className="flex items-center gap-2 text-[13px] text-muted-foreground">
+              <button
+                type="button"
+                onClick={openTagPicker}
+                className="flex items-center gap-2 text-[13px] text-muted-foreground transition-colors hover:text-foreground"
+              >
                 <RiPriceTag3Line className="size-4 shrink-0" />
                 <span>بدون برچسب</span>
-              </div>
+              </button>
             )}
           </div>
-        </button>
+        </div>
 
         <button
           type="button"

@@ -1,13 +1,18 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import type { Box, Note } from '@/types/models';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import type { Box, Note, Task } from '@/types/models';
 import { useNotebook } from './NotebookContext';
 import { NoteCard } from './NoteCard';
 import { FolderTile } from './FolderTile';
 import { MoveNoteModal } from './MoveNoteModal';
 import { CreateBoxSheet } from '@/components/boxes/CreateBoxSheet';
 import { BoxThumbnail } from '@/components/boxes/BoxThumbnail';
+import { ProjectHeader } from '@/components/project/ProjectHeader';
+import { ProjectTasks } from '@/components/project/ProjectTasks';
+import { ProjectBoard } from '@/components/project/ProjectBoard';
+import { TaskEditModal } from '@/components/task/LazyTaskEditModal';
+import { DATA_CHANGED_EVENT } from '@/lib/ai/refresh';
 import { DeleteConfirmSheet } from '@/components/common/DeleteConfirmSheet';
-import { boxRepo } from '@/repositories';
+import { boxRepo, taskRepo } from '@/repositories';
 import { toast } from '@/lib/toast';
 import { toPersianDigits } from '@/lib/jalali';
 import {
@@ -175,6 +180,11 @@ export const NotebookView: React.FC = () => {
   const [templatesMenuOpen, setTemplatesMenuOpen] = useState(false);
   const [templates, setTemplates] = useState<NoteTemplate[]>([]);
 
+  // A project page keeps the notes experience and adds two tabs of its own.
+  const [projectTab, setProjectTab] = useState<'notes' | 'tasks' | 'board'>('notes');
+  const [projectTasks, setProjectTasks] = useState<Task[]>([]);
+  const [projectTaskToEdit, setProjectTaskToEdit] = useState<Task | null>(null);
+
   const [noteSort, setNoteSort] = useState<NoteSort>(() =>
     readStored('notebook.noteSort', ['newest', 'oldest', 'updated', 'title'], 'newest')
   );
@@ -233,6 +243,40 @@ export const NotebookView: React.FC = () => {
   }, [boxes, currentFolderId]);
 
   const folderBoxes = currentFolderId === null ? rootBoxes : currentSubBoxes;
+
+  const isProject = Boolean(currentBox?.kind && currentBox.kind !== 'folder');
+
+  const reloadProjectTasks = useCallback(async () => {
+    try {
+      setProjectTasks(await taskRepo.list());
+    } catch (error) {
+      console.error('Failed to load the project tasks:', error);
+    }
+  }, []);
+
+  const reloadProject = useCallback(async () => {
+    await Promise.all([loadData(), reloadProjectTasks()]);
+  }, [loadData, reloadProjectTasks]);
+
+  useEffect(() => {
+    setProjectTab('notes');
+  }, [currentBox?.id]);
+
+  // Any other screen can tick a task of this project; the page follows along.
+  useEffect(() => {
+    if (!isProject) {
+      setProjectTasks([]);
+      return;
+    }
+    void reloadProjectTasks();
+    const refresh = () => void reloadProject();
+    window.addEventListener('task-updated', refresh);
+    window.addEventListener(DATA_CHANGED_EVENT, refresh);
+    return () => {
+      window.removeEventListener('task-updated', refresh);
+      window.removeEventListener(DATA_CHANGED_EVENT, refresh);
+    };
+  }, [isProject, currentBox?.id, reloadProject, reloadProjectTasks]);
 
   // A folder can disappear (deleted here or in another window); never stay in it.
   useEffect(() => {
@@ -698,9 +742,11 @@ export const NotebookView: React.FC = () => {
             </button>
           )}
 
-          <h1 className="truncate font-darvish text-[22px] font-semibold leading-8 tracking-normal text-foreground sm:text-[24px]">
-            {currentTitle}
-          </h1>
+          {!isProject && (
+            <h1 className="truncate font-darvish text-[22px] font-semibold leading-8 tracking-normal text-foreground sm:text-[24px]">
+              {currentTitle}
+            </h1>
+          )}
         </div>
 
         <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 select-none">
@@ -998,11 +1044,78 @@ export const NotebookView: React.FC = () => {
         </div>
       </div>
 
+      {/* PROJECT: the notes page, plus its own progress, tasks and board. */}
+      {isProject && currentBox && (
+        <div className="w-full shrink-0 px-5 pt-4 sm:px-6">
+          <ProjectHeader
+            box={currentBox}
+            boxes={boxes}
+            tasks={projectTasks}
+            onChanged={reloadProject}
+            onEdit={() => {
+              setBoxToEdit(currentBox);
+              setCreateBoxOpen(true);
+            }}
+          />
+
+          <div
+            role="tablist"
+            aria-label="بخش‌های پروژه"
+            className="mt-3 flex items-center gap-1 border-b border-border/60"
+          >
+            {(
+              [
+                ['notes', 'یادداشت‌ها'],
+                ['tasks', 'کارها'],
+                ['board', 'برد'],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={projectTab === key}
+                onClick={() => setProjectTab(key)}
+                className={`-mb-px rounded-t-md border-b-2 px-2.5 py-1.5 text-[12px] font-medium transition-colors ${
+                  projectTab === key
+                    ? 'border-foreground text-foreground'
+                    : 'border-transparent text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* BODY */}
       <ContextMenu>
         <ContextMenuTrigger asChild>
           <div className="min-h-0 flex-1 overflow-y-auto no-scrollbar" data-note-scroll>
         <div className="mx-auto flex w-full flex-col gap-6 px-5 pb-24 pt-6 sm:px-6 sm:pb-10">
+          {isProject && currentBox && projectTab !== 'notes' ? (
+            <div className="w-full">
+              {projectTab === 'tasks' ? (
+                <ProjectTasks
+                  box={currentBox}
+                  boxes={boxes}
+                  tasks={projectTasks}
+                  onOpenTask={setProjectTaskToEdit}
+                  onChanged={reloadProject}
+                />
+              ) : (
+                <ProjectBoard
+                  box={currentBox}
+                  boxes={boxes}
+                  tasks={projectTasks}
+                  onOpenTask={setProjectTaskToEdit}
+                  onChanged={() => void reloadProject()}
+                />
+              )}
+            </div>
+          ) : (
+            <>
           {/* FOLDERS */}
           {currentFolderId !== 'all_notes' && (currentFolderId === null || folderBoxes.length > 0) && (
             <section className="flex flex-col gap-2">
@@ -1132,7 +1245,8 @@ export const NotebookView: React.FC = () => {
               </div>
             ))}
           </section>
-
+            </>
+          )}
         </div>
           </div>
         </ContextMenuTrigger>
@@ -1200,6 +1314,15 @@ export const NotebookView: React.FC = () => {
       </ContextMenu>
       </div>
 
+      {projectTaskToEdit && (
+        <TaskEditModal
+          task={projectTaskToEdit}
+          isOpen
+          onClose={() => setProjectTaskToEdit(null)}
+          onSaved={() => void reloadProject()}
+        />
+      )}
+
       {/* MODALS */}
       <CreateBoxSheet
         isOpen={createBoxOpen}
@@ -1238,10 +1361,26 @@ export const NotebookView: React.FC = () => {
 
       <DeleteConfirmSheet
         isOpen={Boolean(boxToDelete)}
-        title="حذف پوشه"
+        title={
+          boxToDelete?.kind === 'goal'
+            ? 'حذف هدف'
+            : boxToDelete?.kind === 'project'
+              ? 'حذف پروژه'
+              : 'حذف پوشه'
+        }
         itemTitle={boxToDelete?.title}
-        description="زیرپوشه‌های این پوشه هم حذف می‌شوند. یادداشت‌های داخل آن‌ها پاک نمی‌شوند و به ریشه منتقل می‌شوند."
-        confirmLabel="حذف پوشه"
+        description={
+          boxToDelete?.kind && boxToDelete.kind !== 'folder'
+            ? 'کارها و یادداشت‌های این مورد پاک نمی‌شوند؛ فقط از آن جدا می‌شوند. زیرمجموعه‌ها هم حذف می‌شوند.'
+            : 'زیرپوشه‌های این پوشه هم حذف می‌شوند. یادداشت‌های داخل آن‌ها پاک نمی‌شوند و به ریشه منتقل می‌شوند.'
+        }
+        confirmLabel={
+          boxToDelete?.kind === 'goal'
+            ? 'حذف هدف'
+            : boxToDelete?.kind === 'project'
+              ? 'حذف پروژه'
+              : 'حذف پوشه'
+        }
         onConfirm={handleConfirmDeleteBox}
         onClose={() => setBoxToDelete(null)}
       />

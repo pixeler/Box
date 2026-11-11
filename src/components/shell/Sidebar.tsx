@@ -17,15 +17,18 @@ import {
 } from '@/lib/jalali';
 import { shortcutAria, shortcutLabel } from '@/lib/platform';
 import { desktop } from '@/lib/desktop';
+import { navigate as navigateRoute, useRoute } from '@/lib/router';
 import { CHROME_MENU_Z } from '@/lib/overlayLayer';
 import { useNotebook } from '@/components/notebook/NotebookContext';
 import { SidebarFolderTree } from './SidebarFolderTree';
 import { NoteGlyph } from '@/components/notebook/NoteGlyph';
 import { getNoteColorPreset } from '@/components/notebook/noteTheme';
+import { getTagColor } from '@/components/tags/tagTheme';
 import { useRecentItems, type RecentItem } from '@/hooks/useRecentItems';
 import {
   ArrowUpDown,
   Check,
+  Hash,
   ChevronDown,
   CircleCheck,
   CircleHelp,
@@ -552,7 +555,8 @@ const AccountMenu: React.FC<{
   compact: boolean;
   onOpenSettings: (section?: SettingsSection) => void;
   onOpenAuth: () => void;
-}> = ({ compact, onOpenSettings, onOpenAuth }) => {
+  onOpenTags: () => void;
+}> = ({ compact, onOpenSettings, onOpenAuth, onOpenTags }) => {
   const { user, signOut } = useAuth();
   const settingsShortcut = shortcutLabel(',');
   const [avatarError, setAvatarError] = useState(false);
@@ -719,6 +723,10 @@ const AccountMenu: React.FC<{
           <RiLineChartLine className="size-4 text-subtle" />
           <span className="flex-1">مرور و گزارش</span>
         </DropdownMenuItem>
+        <DropdownMenuItem onSelect={onOpenTags}>
+          <Hash className="size-4 text-subtle" />
+          <span className="flex-1">برچسب‌ها</span>
+        </DropdownMenuItem>
         {/* Two everyday entries stay here; everything else — including the
             desktop-only tools — lives one level down. */}
         <DropdownMenuSub>
@@ -822,8 +830,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onClose,
 }) => {
   const collapseShortcut = shortcutLabel('B');
+  const { route } = useRoute();
+  const section = route.section ?? null;
   const {
     boxes,
+    tagsMap,
     setCurrentFolderId,
     setEditingNote,
     setNoteEditModalOpen,
@@ -876,6 +887,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
   }, [recentItems, recentsQuery, recentsSort]);
 
   const boxesById = useMemo(() => new Map(boxes.map((box) => [box.id, box])), [boxes]);
+
+  const pinnedTags = useMemo(
+    () =>
+      Object.values(tagsMap)
+        .filter((tag) => Boolean(tag.pinned))
+        .sort((a, b) => a.name.localeCompare(b.name, 'fa')),
+    [tagsMap]
+  );
 
   const folderPathFor = (note: Note): string => {
     if (!note.box_id) return 'بدون پوشه';
@@ -1156,7 +1175,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 navigate('notebook');
                 return;
               }
-              setNotesOpen((open) => !open);
+              setNotesOpen((open) => {
+                if (!open && section) {
+                  navigateRoute({ tab: 'notebook', folderId: null, noteId: null, section: null });
+                }
+                return !open;
+              });
             }}
             title={compact ? undefined : notesOpen ? 'بستن پوشه‌ها' : 'باز کردن پوشه‌ها'}
             aria-label={
@@ -1194,7 +1218,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <button
               type="button"
               onClick={() => {
-                navigate('notebook');
+                navigateRoute({ tab: 'notebook', folderId: null, noteId: null, section: null });
+                onNavigate?.();
                 setNotesOpen(true);
               }}
               aria-current={activeTab === 'notebook' ? 'page' : undefined}
@@ -1237,7 +1262,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           aria-labelledby="sidebar-recents-heading"
           className="mt-5"
         >
-          {pinnedItems.length > 0 && (
+          {(pinnedItems.length > 0 || pinnedTags.length > 0) && (
             <div className="mb-5" aria-labelledby="sidebar-pinned-heading">
               <div className="recents-header flex h-7 items-center px-2">
                 <h2 id="sidebar-pinned-heading" className="min-w-0 flex-1">
@@ -1260,6 +1285,34 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </div>
               {pinnedExpanded && (
                 <div id="sidebar-pinned-list" className="flex flex-col">
+                  {pinnedTags.map((tag) => {
+                    const color = getTagColor(tag);
+                    return (
+                      <button
+                        key={`tag-${tag.id}`}
+                        type="button"
+                        onClick={() => {
+                          navigateRoute({
+                            tab: 'notebook',
+                            folderId: null,
+                            noteId: null,
+                            section: 'tags',
+                            tagId: tag.id,
+                          });
+                          onNavigate?.();
+                        }}
+                        title={`#${tag.name}`}
+                        className="group/pinned-tag flex h-9 w-full min-w-0 items-center gap-2 rounded-md px-1.5 text-right transition-colors hover:bg-foreground/[0.04]"
+                      >
+                        <span className="flex size-6 shrink-0 items-center justify-center">
+                          <Hash className={cn('size-4', color.text)} />
+                        </span>
+                        <span className="min-w-0 flex-1 truncate text-[14px] leading-5 text-muted-foreground group-hover/pinned-tag:text-foreground">
+                          {tag.name}
+                        </span>
+                      </button>
+                    );
+                  })}
                   {pinnedItems.map(renderRecentItem)}
                 </div>
               )}
@@ -1410,6 +1463,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
           compact={compact}
           onOpenSettings={onOpenSettings}
           onOpenAuth={onOpenAuth}
+          onOpenTags={() => {
+            navigateRoute({ tab: 'notebook', folderId: null, noteId: null, section: 'tags' });
+            onNavigate?.();
+          }}
         />
       </div>
     </aside>

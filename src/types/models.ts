@@ -40,6 +40,8 @@ export interface Task {
   reminder?: string | null;
   subtasks?: Subtask[]; // زیرکارهای داخل همان تسک
   linked_note_ids?: string[]; // یادداشت‌های مرتبط با این تسک
+  /** Column of the owning project's board, when it has one. */
+  board_column_id?: string;
   image_url?: string;
   icon?: string;
   order?: number;
@@ -90,13 +92,42 @@ export interface Habit {
 export interface Tag {
   id: string;
   name: string;
-  source: "manual" | "ai";
+  /** What the tag is for; shown on its page and card. */
+  description?: string;
+  /** Palette id from components/tags/tagTheme. */
+  color?: string;
+  /** Note background preset id, or an uploaded image data URL. */
+  cover?: string;
+  /** Pinned tags sit above the rest of the gallery. */
+  pinned?: boolean;
+  /** `inline` tags came from a # mention and disappear when unreferenced. */
+  source: "manual" | "ai" | "inline";
+  created_at?: string;
+  updated_at?: string;
+}
+
+export type BoxKind = 'folder' | 'project' | 'goal';
+export type BoxStatus = 'idea' | 'active' | 'paused' | 'done';
+export type BoardColor = 'gray' | 'blue' | 'amber' | 'green' | 'rose';
+
+export interface BoardColumn {
+  id: string;
+  title: string;
+  color: BoardColor;
+  /** Landing a card here completes it. */
+  is_done?: boolean;
 }
 
 export interface Box {
   id: string;
   parent_id?: string | null;
   title: string;
+  /** Unset means an ordinary folder, which is what every older box is. */
+  kind?: BoxKind;
+  status?: BoxStatus;
+  progress_mode?: 'auto' | 'manual';
+  manual_progress?: number;
+  board_columns?: BoardColumn[];
   image: string; // e.g. "/Boxs/Box 1.png"
   icon?: string; // e.g. "RiSunLine", "RiYoutubeLine"
   icon_color?: string;

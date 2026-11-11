@@ -25,6 +25,8 @@ import { DeleteConfirmSheet } from '@/components/common/DeleteConfirmSheet';
 import { JalaliDatePicker } from '@/components/calendar/LazyJalaliDatePicker';
 import { useIsMobile } from '@/lib/device';
 import { useNotebook } from '@/components/notebook/NotebookContext';
+import { TagChip } from '@/components/tags/TagChip';
+import { openTagPage } from '@/lib/tagNavigation';
 import { HugeiconsIcon } from '@hugeicons/react';
 import {
   Clock01Icon,
@@ -79,7 +81,7 @@ interface TaskItemRowProps {
 export const TaskItemRow: React.FC<TaskItemRowProps> = React.memo(({
 
   task,
-  tagsMap: _tagsMap,
+  tagsMap,
   currentDateKey,
   onStatusChanged,
   onMigrate,
@@ -124,6 +126,11 @@ export const TaskItemRow: React.FC<TaskItemRowProps> = React.memo(({
         task.due_time,
         task.duration_minutes
       );
+  const taskTags = (task.tag_ids || [])
+    .map((id) => tagsMap?.[id])
+    .filter((tag): tag is Tag => Boolean(tag));
+  const visibleTaskTags = taskTags.slice(0, compact ? 2 : 3);
+  const hiddenTaskTagCount = taskTags.length - visibleTaskTags.length;
 
   // The note this task belongs to, if any: shown as a quiet chip that opens it.
   useEffect(() => {
@@ -391,6 +398,27 @@ export const TaskItemRow: React.FC<TaskItemRowProps> = React.memo(({
                     )}
                   </div>
                 ) : null}
+
+                {taskTags.length > 0 && (
+                  <div
+                    className="mt-1.5 flex max-w-full flex-wrap items-center gap-1"
+                    onClick={(event) => event.stopPropagation()}
+                  >
+                    {visibleTaskTags.map((tag) => (
+                      <TagChip
+                        key={tag.id}
+                        tag={tag}
+                        active
+                        onOpen={(picked) => openTagPage(picked.id)}
+                      />
+                    ))}
+                    {hiddenTaskTagCount > 0 && (
+                      <span className="rounded-full bg-foreground/[0.04] px-1.5 py-0.5 text-[10px] text-subtle">
+                        +{hiddenTaskTagCount}
+                      </span>
+                    )}
+                  </div>
+                )}
 
                 {linkedNote && !hideNoteLink && (
                   <button

@@ -139,7 +139,7 @@ export const DesktopTitleBar: React.FC<DesktopTitleBarProps> = ({
 
       <div
         id="app-header-slot"
-        className="desktop-no-drag flex h-full min-w-0 flex-1 items-center pe-3"
+        className="desktop-drag-slot flex h-full min-w-0 flex-1 items-center pe-3"
       />
     </div>
   );

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { Note, Task } from '@/types/models';
-import { noteRepo, taskRepo } from '@/repositories';
+import { boxRepo, noteRepo, taskRepo } from '@/repositories';
 import { syncManager } from '@/lib/sync';
 import { toPersianDigits } from '@/lib/jalali';
 
@@ -60,9 +60,17 @@ export function useRecentItems(limit = 7) {
 
   const load = useCallback(async () => {
     try {
-      const [notes, tasks] = await Promise.all([noteRepo.list(), taskRepo.list()]);
+      const [notes, tasks, boxes] = await Promise.all([
+        noteRepo.list(),
+        taskRepo.list(),
+        boxRepo.list(),
+      ]);
+      const folderIds = new Set(
+        boxes.filter((box) => !box.kind || box.kind === 'folder').map((box) => box.id)
+      );
+      const visibleNotes = notes.filter((note) => !note.box_id || folderIds.has(note.box_id));
 
-      const recentNotes: RecentItem[] = notes.map((note) => ({
+      const recentNotes: RecentItem[] = visibleNotes.map((note) => ({
         id: note.id,
         type: 'note',
         title: note.title?.trim() || 'بدون عنوان',

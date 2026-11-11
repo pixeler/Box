@@ -13,6 +13,7 @@ const {
 const path = require('node:path');
 const fs = require('node:fs/promises');
 const fsSync = require('node:fs');
+const { startMcpServer } = require('./mcp-server.cjs');
 
 // The renderer is loaded from a scheme instead of file:// so every absolute
 // path the web build already uses (/assets, /fonts, /Boxs) keeps working.
@@ -456,6 +457,59 @@ ipcMain.on('focus:badge', (event, payload) => {
   }
 });
 
+// ---------------------------------------------------------------------------
+// MCP: a token-protected local HTTP server. The server itself only speaks
+// JSON-RPC; every tool call is forwarded to the renderer, which owns the data.
+// ---------------------------------------------------------------------------
+const pendingMcpCalls = new Map();
+let mcpServer = null;
+
+function callRendererTool(name, args) {
+  return new Promise((resolve) => {
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      resolve({ ok: false, error: 'Box is not running.' });
+      return;
+    }
+    const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+    const timer = setTimeout(() => {
+      pendingMcpCalls.delete(id);
+      resolve({ ok: false, error: 'The app did not answer in time.' });
+    }, 60000);
+    pendingMcpCalls.set(id, { resolve, timer });
+    mainWindow.webContents.send('mcp:tool-call', { id, name, args });
+  });
+}
+
+function startMcpSafely() {
+  try {
+    mcpServer = startMcpServer({
+      userDataPath: app.getPath('userData'),
+      callTool: callRendererTool,
+    });
+    if (mcpServer.isEnabled()) void mcpServer.start();
+  } catch (error) {
+    console.warn('MCP server could not start:', error);
+    mcpServer = null;
+  }
+}
+
+ipcMain.handle('mcp:status', () => (mcpServer ? mcpServer.status() : { available: false }));
+ipcMain.handle('mcp:set-enabled', async (_event, enabled) => {
+  if (!mcpServer) return { available: false };
+  return mcpServer.setEnabled(Boolean(enabled));
+});
+ipcMain.handle('mcp:rotate-token', () => (mcpServer ? mcpServer.rotateToken() : { available: false }));
+ipcMain.on('mcp:set-tools', (_event, tools) => {
+  mcpServer?.setTools(tools);
+});
+ipcMain.on('mcp:tool-result', (_event, payload) => {
+  const entry = pendingMcpCalls.get(payload?.id);
+  if (!entry) return;
+  clearTimeout(entry.timer);
+  pendingMcpCalls.delete(payload.id);
+  entry.resolve(payload?.result ?? { ok: false, error: 'empty result' });
+});
+
 if (hasSingleInstanceLock) {
   app.whenReady().then(async () => {
     // Nothing in the app asks for the camera, microphone, location or MIDI, so
@@ -468,6 +522,7 @@ if (hasSingleInstanceLock) {
     Menu.setApplicationMenu(null);
     protocol.handle(SCHEME, serveApp);
     createWindow();
+    startMcpSafely();
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -476,5 +531,6 @@ if (hasSingleInstanceLock) {
 }
 
 app.on('window-all-closed', () => {
+  mcpServer?.dispose();
   if (process.platform !== 'darwin') app.quit();
 });

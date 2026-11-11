@@ -545,17 +545,29 @@ body {
   -webkit-app-region: no-drag;
 }
 
-/* A visible, tokenised focus ring everywhere. Components may add their own
-   ring on top, but nothing may remove the keyboard indicator entirely. */
-:where(button, a, input, textarea, select, [tabindex]):focus-visible {
+/* The rest of the title row — including the empty gap after a view's header
+   content — moves the window too. Only real controls opt out, so nothing that
+   looks clickable becomes a drag handle. */
+.desktop-drag-slot {
+  -webkit-app-region: drag;
+}
+.desktop-drag-slot :where(button, a, input, select, textarea, [role='button'], [role='tab'], [contenteditable='true'], .desktop-no-drag) {
+  -webkit-app-region: no-drag;
+}
+
+/* Buttons keep a visible keyboard ring. Text fields deliberately do not draw
+   a box around themselves: the caret and their own surface already show
+   where typing goes, and a coloured frame reads like an error state. */
+:where(button, a, [tabindex]):focus-visible {
   outline: 2px solid hsl(var(--ring));
   outline-offset: 2px;
 }
 
-/* The capture composer is already an obvious focus target: the caret, the
-   highlighted tokens and the surrounding card show where typing goes. The
-   accent outline reads like an error frame around the text box, so these
-   fields opt out of it. */
+:where(input, textarea, select):focus-visible {
+  outline: none !important;
+}
+
+/* Kept for older callers that still opt a field out explicitly. */
 :where(input.focus-quiet, textarea.focus-quiet):focus-visible {
   outline: none;
 }
@@ -1912,4 +1924,149 @@ body {
   .note-create-enter {
     animation: none;
   }
+}
+
+/* ------------------------------------------------------------------ */
+/* The assistant character: a living cloud that bobs, blinks and reacts. */
+/* ------------------------------------------------------------------ */
+@keyframes assistantBob {
+  0%, 100% { transform: translateY(0) rotate(-1.5deg); }
+  50% { transform: translateY(-2.5px) rotate(1.5deg); }
+}
+
+@keyframes assistantBlink {
+  0%, 91%, 100% { transform: scaleY(1); }
+  94% { transform: scaleY(0.12); }
+}
+
+@keyframes assistantWobble {
+  0%, 100% { transform: rotate(0deg) translateY(0); }
+  25% { transform: rotate(-3.5deg) translateY(-1px); }
+  70% { transform: rotate(3.5deg) translateY(0.5px); }
+}
+
+@keyframes assistantHop {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.12, 0.9) translateY(1px); }
+  65% { transform: scale(0.96, 1.05) translateY(-2px); }
+  100% { transform: scale(1); }
+}
+
+.assistant-mark {
+  transform-origin: 50% 70%;
+}
+
+.assistant-mark--bob {
+  animation: assistantBob 4.2s ease-in-out infinite;
+}
+
+.assistant-mark--wobble {
+  animation: assistantWobble 1.15s ease-in-out infinite;
+}
+
+.assistant-mark--hop {
+  animation: assistantHop 0.55s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.assistant-mark__eyes {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: assistantBlink 5.6s infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .assistant-mark--bob,
+  .assistant-mark--wobble,
+  .assistant-mark--hop,
+  .assistant-mark__eyes {
+    animation: none;
+  }
+}
+
+/* The assistant panel slides in from the right, toward the app content. */
+@keyframes assistantPanelIn {
+  from {
+    opacity: 0;
+    transform: translateX(30px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+.assistant-panel-in {
+  animation: assistantPanelIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .assistant-panel-in {
+    animation: none;
+  }
+}
+
+/* Extra acts for the assistant box: tilt, nod and a small shake. */
+@keyframes assistantTilt {
+  0% { transform: rotate(0deg) scale(1); }
+  30% { transform: rotate(-8deg) scale(1.03); }
+  60% { transform: rotate(5deg) scale(1.01); }
+  100% { transform: rotate(0deg) scale(1); }
+}
+
+@keyframes assistantNod {
+  0%, 100% { transform: translateY(0); }
+  25% { transform: translateY(3.5px) scaleY(0.97); }
+  55% { transform: translateY(0); }
+  75% { transform: translateY(2.5px) scaleY(0.98); }
+}
+
+@keyframes assistantShake {
+  0%, 100% { transform: translateX(0) rotate(0deg); }
+  20% { transform: translateX(-2.5px) rotate(-2deg); }
+  45% { transform: translateX(2.5px) rotate(2deg); }
+  70% { transform: translateX(-1.5px) rotate(-1deg); }
+}
+
+.assistant-mark--tilt {
+  animation: assistantTilt 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* A small attentive sway while the person types into the composer. */
+@keyframes assistantType {
+  0%, 100% { transform: translateY(0) rotate(-1deg); }
+  50% { transform: translateY(1.2px) rotate(1.4deg); }
+}
+
+.assistant-mark--type {
+  animation: assistantType 1.5s ease-in-out infinite;
+}
+
+.assistant-mark--nod {
+  animation: assistantNod 0.7s ease-in-out;
+}
+
+.assistant-mark--shake {
+  animation: assistantShake 0.5s ease-in-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .assistant-mark--tilt,
+  .assistant-mark--nod,
+  .assistant-mark--shake {
+    animation: none;
+  }
+}
+
+/* Chat bubbles: a soft rise on arrival, nothing more. */
+@keyframes chatBubbleIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.chat-bubble-in {
+  animation: chatBubbleIn 0.22s ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-bubble-in { animation: none; }
 }

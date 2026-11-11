@@ -36,6 +36,7 @@ import {
 } from '@/lib/theme';
 import { useIsMobile } from '@/lib/device';
 import { AMBIENT_SOUNDS } from '@/components/focus/ambientSounds';
+import { AssistantSettings } from '@/components/assistant/AssistantSettings';
 
 import { WALLPAPER_LIST } from '@/lib/wallpapers';
 
@@ -52,7 +53,8 @@ export type SettingsSection =
   | 'about'
   | 'changelog'
   | 'feedback'
-  | 'account';
+  | 'account'
+  | 'ai';
 
 export interface ProfileViewProps {
   currentWallpaper: string;
@@ -650,7 +652,26 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   }
 
   // ----------------------------------------------------------------------------------
-  // 7. Sub-page: درباره باکس (About Space)
+  // 7. Sub-page: دستیار هوش مصنوعی و MCP (Assistant & MCP)
+  // ----------------------------------------------------------------------------------
+  if (activeSubPage === 'ai') {
+    return (
+      <div className={subPageShellClass} dir="rtl">
+        {renderSubPageHeader('دستیار و MCP')}
+        <AssistantSettings
+          onSaved={() => {
+            // A saved key finishes setup, so the window closes onto the chat
+            // the user was trying to reach.
+            window.dispatchEvent(new CustomEvent('box:close-settings'));
+            window.dispatchEvent(new CustomEvent('box:open-assistant', { detail: { view: 'chat' } }));
+          }}
+        />
+      </div>
+    );
+  }
+
+  // ----------------------------------------------------------------------------------
+  // 8. Sub-page: درباره باکس (About Space)
   // ----------------------------------------------------------------------------------
   if (activeSubPage === 'about') {
     return (
@@ -1064,6 +1085,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             </button>
           ))}
         </div>
+      </SettingsGroup>
+
+      <SettingsGroup title="دستیار و هوش مصنوعی">
+        <SettingsRow
+          icon={RiSparklingLine}
+          title="دستیار و MCP"
+          description="اتصال مدل خودت، کلید API و دسترسی MCP به داده‌ها"
+          onClick={() => setActiveSubPage('ai')}
+        />
       </SettingsGroup>
 
       <SettingsGroup title="داده و امکانات">

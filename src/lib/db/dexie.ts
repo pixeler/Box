@@ -49,6 +49,17 @@ export class SecondBrainDatabase extends Dexie {
     this.version(5).stores({
       document_versions: 'id, entity_type, entity_id, created_at',
     });
+
+    // Projects and goals are boxes with a kind; the fields are optional so
+    // every existing folder keeps working without a rewrite.
+    this.version(6).stores({
+      boxes: 'id, parent_id, kind, status, order, created_at, updated_at',
+    });
+
+    // A tag carries its own look now: description, colour, cover and pin.
+    this.version(7).stores({
+      tags: 'id, name, source, pinned, created_at',
+    });
   }
 }
 

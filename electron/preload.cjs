@@ -16,4 +16,18 @@ contextBridge.exposeInMainWorld('desktop', {
   reload: () => ipcRenderer.send('window:reload'),
   toggleDevTools: () => ipcRenderer.send('window:toggle-devtools'),
   savePdfAsFile: (html, fileName) => ipcRenderer.invoke('note:save-pdf', { html, fileName }),
+  // The local MCP server lives in the main process; the renderer publishes the
+  // tool catalogue and answers the calls, because the data is in IndexedDB.
+  mcp: {
+    getStatus: () => ipcRenderer.invoke('mcp:status'),
+    setEnabled: (enabled) => ipcRenderer.invoke('mcp:set-enabled', Boolean(enabled)),
+    rotateToken: () => ipcRenderer.invoke('mcp:rotate-token'),
+    setTools: (tools) => ipcRenderer.send('mcp:set-tools', tools),
+    onToolCall: (callback) => {
+      const handler = (_event, payload) => callback(payload);
+      ipcRenderer.on('mcp:tool-call', handler);
+      return () => ipcRenderer.removeListener('mcp:tool-call', handler);
+    },
+    result: (id, result) => ipcRenderer.send('mcp:tool-result', { id, result }),
+  },
 });

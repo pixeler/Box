@@ -57,6 +57,8 @@ interface QuickCaptureInputProps {
   onOpen?: () => void;
   defaultBoxId?: string | null;
   initialTimeOfDay?: TimeOfDay | null;
+  /** Tags already attached when the composer opens (a tag page's new item). */
+  initialTagIds?: string[];
   /**
    * `modal` is the global bottom sheet / centered popup. `inline` renders the
    * exact same composer in place, stays open after a submit, and closes through
@@ -80,6 +82,7 @@ export const QuickCaptureInput: React.FC<QuickCaptureInputProps> = ({
   onOpen,
   defaultBoxId,
   initialTimeOfDay,
+  initialTagIds,
   variant = 'modal',
   initialTab = 'task',
   compact = false,
@@ -98,7 +101,7 @@ export const QuickCaptureInput: React.FC<QuickCaptureInputProps> = ({
   const [recurrenceEndDate, setRecurrenceEndDate] = useState<string | null>(null);
   const [priority, setPriority] = useState<1 | 2 | 3 | undefined>(undefined);
   const [timeOfDay, setTimeOfDay] = useState<TimeOfDay>(initialTimeOfDay || 'anytime');
-  const [tagIds, setTagIds] = useState<string[]>([]);
+  const [tagIds, setTagIds] = useState<string[]>(initialTagIds ?? []);
   const [tagsMap, setTagsMap] = useState<Record<string, Tag>>({});
   const [boxes, setBoxes] = useState<Box[]>([]);
   const [selectedBox, setSelectedBox] = useState<string>(defaultBoxId || '');
@@ -149,6 +152,14 @@ export const QuickCaptureInput: React.FC<QuickCaptureInputProps> = ({
   useEffect(() => {
     if (isOpen && !isInline) setActiveTab(initialTab);
   }, [isOpen, isInline, initialTab]);
+
+  // A caller can start the entry already tagged (for example, from a tag page).
+  const initialTagKey = (initialTagIds ?? []).join('|');
+  useEffect(() => {
+    if (isOpen && !isInline) {
+      setTagIds(initialTagKey ? initialTagKey.split('|') : []);
+    }
+  }, [isOpen, isInline, initialTagKey]);
 
   // Parse title tokens in real time (for task mode)
   const parsedResult = useMemo(() => {
@@ -486,7 +497,7 @@ export const QuickCaptureInput: React.FC<QuickCaptureInputProps> = ({
     setTitle('');
     setDescription('');
     setPriority(undefined);
-    setTagIds([]);
+    setTagIds(initialTagIds ?? []);
     setSelectedBox(defaultBoxId || '');
     setIsPinned(false);
     setIsFullscreen(false);
