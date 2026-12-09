@@ -33,12 +33,14 @@ const MODES: Array<{
   label: string;
   icon: React.ElementType;
 }> = [
+  { key: '3day', label: '۳ روزه', icon: RiCalendar2Line },
   { key: 'week', label: 'هفته', icon: RiCalendar2Line },
   { key: 'month', label: 'ماه', icon: RiGridLine },
   { key: 'year', label: 'سال', icon: RiLayoutGridLine },
 ];
 
 const NAV_LABELS: Record<CalendarViewMode, { prev: string; next: string }> = {
+  '3day': { prev: '۳ روز قبل', next: '۳ روز بعد' },
   week: { prev: 'هفته قبل', next: 'هفته بعد' },
   month: { prev: 'ماه قبل', next: 'ماه بعد' },
   year: { prev: 'سال قبل', next: 'سال بعد' },
@@ -74,151 +76,150 @@ export const CalendarHeader: React.FC<CalendarHeaderProps> = ({
   return (
     <header
       dir="rtl"
-      className="relative z-30 w-full shrink-0 px-0 pb-3 pt-5 min-[1100px]:px-5 min-[1400px]:px-10 min-[1100px]:pt-6"
+      className="relative z-30 flex w-full shrink-0 flex-wrap items-start justify-between gap-3 px-4 pb-3 pt-5 sm:px-6"
     >
-      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-x-3 gap-y-2 max-sm:grid-cols-2">
-        {/* View switch, on the physical right */}
-        <div className="flex justify-self-start max-sm:col-start-1 max-sm:row-start-2">
-          <ViewModeSwitch
-            value={mode}
-            items={MODES}
-            onChange={onModeChange}
-            ariaLabel="نمای تقویم"
-          />
-        </div>
-
-        {/* Period title in the middle, with its two step arrows together */}
-        <div className="flex min-w-0 items-center justify-center gap-0.5 max-sm:col-span-2 max-sm:row-start-1">
-          <button
-            type="button"
-            onClick={onPrev}
-            aria-label={navLabels.prev}
-            title={navLabels.prev}
-            className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/[0.05] hover:text-foreground cursor-pointer"
+      {/* Title + Year Subtitle on right (start in RTL), Woday-style */}
+      <div className="min-w-0">
+        <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
+          <PopoverTrigger asChild>
+            <button
+              type="button"
+              className="group flex min-w-0 items-center rounded-md text-right cursor-pointer"
+              aria-label="انتخاب ماه و سال"
+              title="انتخاب ماه و سال"
+            >
+              <h1 className="truncate font-darvish text-[26px] font-semibold leading-9 text-foreground transition-colors group-hover:text-foreground/80 sm:text-[28px]">
+                {title}
+              </h1>
+            </button>
+          </PopoverTrigger>
+          <PopoverContent
+            align="start"
+            sideOffset={8}
+            dir="rtl"
+            className="z-[140] w-[19rem] rounded-2xl border-border/70 bg-card p-3 text-foreground shadow-2xl"
           >
-            <RiArrowRightSLine className="size-4" />
-          </button>
-
-          <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
-            <PopoverTrigger asChild>
+            <div className="mb-2 flex items-center justify-between">
               <button
                 type="button"
-                className="group flex min-w-0 items-center rounded-md text-right cursor-pointer"
-                aria-label="انتخاب ماه و سال"
-                title="انتخاب ماه و سال"
+                onClick={() => setPickerYear((y) => y - 1)}
+                aria-label="سال قبل"
+                className="flex size-7 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground cursor-pointer"
               >
-                <h1 className="truncate font-darvish text-[22px] font-semibold leading-8 text-foreground transition-colors group-hover:text-foreground/80 sm:text-[24px]">
-                  {title}
-                </h1>
+                <RiArrowRightSLine className="size-4" />
               </button>
-            </PopoverTrigger>
-            <PopoverContent
-              align="center"
-              sideOffset={8}
-              dir="rtl"
-              className="z-[140] w-[19rem] rounded-2xl border-border/70 bg-card p-3 text-foreground shadow-2xl"
-            >
-              <div className="mb-2 flex items-center justify-between">
-                <button
-                  type="button"
-                  onClick={() => setPickerYear((y) => y - 1)}
-                  aria-label="سال قبل"
-                  className="flex size-7 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground cursor-pointer"
-                >
-                  <RiArrowRightSLine className="size-4" />
-                </button>
-                <span className="font-darvish text-base font-bold text-foreground">
-                  {toPersianDigits(pickerYear)}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setPickerYear((y) => y + 1)}
-                  aria-label="سال بعد"
-                  className="flex size-7 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground cursor-pointer"
-                >
-                  <RiArrowLeftSLine className="size-4" />
-                </button>
-              </div>
+              <span className="font-darvish text-base font-bold text-foreground">
+                {toPersianDigits(pickerYear)}
+              </span>
+              <button
+                type="button"
+                onClick={() => setPickerYear((y) => y + 1)}
+                aria-label="سال بعد"
+                className="flex size-7 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground cursor-pointer"
+              >
+                <RiArrowLeftSLine className="size-4" />
+              </button>
+            </div>
 
-              <div className="grid grid-cols-3 gap-1.5">
-                {PERSIAN_MONTH_NAMES.map((monthName, index) => {
-                  const jm = index + 1;
-                  const isSelected = pickerYear === currentYear && jm === currentMonth;
-                  return (
-                    <button
-                      key={monthName}
-                      type="button"
-                      onClick={() => {
-                        onPickMonth(jm, pickerYear);
-                        setPickerOpen(false);
-                      }}
-                      className={cn(
-                        'rounded-lg px-2 py-2 text-xs font-medium transition-colors cursor-pointer',
-                        isSelected
-                          ? 'bg-foreground font-bold text-background'
-                          : 'bg-secondary/40 text-foreground hover:bg-secondary'
-                      )}
-                    >
-                      {monthName}
-                    </button>
-                  );
-                })}
-              </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {PERSIAN_MONTH_NAMES.map((monthName, index) => {
+                const jm = index + 1;
+                const isSelected = pickerYear === currentYear && jm === currentMonth;
+                return (
+                  <button
+                    key={monthName}
+                    type="button"
+                    onClick={() => {
+                      onPickMonth(jm, pickerYear);
+                      setPickerOpen(false);
+                    }}
+                    className={cn(
+                      'rounded-lg px-2 py-2 text-xs font-medium transition-colors cursor-pointer',
+                      isSelected
+                        ? 'bg-foreground font-bold text-background'
+                        : 'bg-secondary/40 text-foreground hover:bg-secondary'
+                    )}
+                  >
+                    {monthName}
+                  </button>
+                );
+              })}
+            </div>
 
-              <div className="mt-3 border-t border-border/50 pt-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    onToday();
-                    setPickerOpen(false);
-                  }}
-                  className="w-full rounded-lg bg-secondary/40 py-2 text-xs font-medium text-foreground transition-colors hover:bg-secondary cursor-pointer"
-                >
-                  رفتن به امروز
-                </button>
-              </div>
-            </PopoverContent>
-          </Popover>
-
-          <button
-            type="button"
-            onClick={onNext}
-            aria-label={navLabels.next}
-            title={navLabels.next}
-            className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/[0.05] hover:text-foreground cursor-pointer"
-          >
-            <RiArrowLeftSLine className="size-4" />
-          </button>
-        </div>
-
-        {/* Today / add, on the physical left */}
-        <div className="flex items-center justify-self-end gap-2 max-sm:col-start-2 max-sm:row-start-2">
-          {!isOnToday && (
-            <button
-              type="button"
-              onClick={onToday}
-              title="رفتن به امروز"
-              className="h-8 rounded-md border border-border/70 px-2.5 text-[12px] font-medium text-foreground transition-colors hover:bg-foreground/[0.05] cursor-pointer"
-            >
-              امروز
-            </button>
-          )}
-
-          {onOpenAdd && (
-            <button
-              type="button"
-              onClick={onOpenAdd}
-              aria-label="افزودن کار"
-              title="افزودن کار"
-              className="hidden size-8 items-center justify-center rounded-md border border-border/70 text-muted-foreground transition-colors hover:bg-foreground/[0.05] hover:text-foreground cursor-pointer sm:flex"
-            >
-              <RiAddLine className="size-[18px]" />
-            </button>
-          )}
-        </div>
+            <div className="mt-3 border-t border-border/50 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  onToday();
+                  setPickerOpen(false);
+                }}
+                className="w-full rounded-lg bg-foreground py-2 text-xs font-semibold text-background transition-opacity hover:opacity-90 cursor-pointer"
+              >
+                رفتن به امروز
+              </button>
+            </div>
+          </PopoverContent>
+        </Popover>
+        {subtitle && (
+          <p className="mt-0.5 text-[12px] leading-5 text-muted-foreground">{subtitle}</p>
+        )}
       </div>
 
-      <p className="mt-1 text-center text-[12px] leading-5 text-muted-foreground">{subtitle}</p>
+      {/* Controls on left (end in RTL): Range switch + Today + Arrows */}
+      <div className="flex flex-wrap items-center gap-1.5 pt-1">
+        <ViewModeSwitch
+          value={mode}
+          items={MODES}
+          onChange={onModeChange}
+          ariaLabel="نمای تقویم"
+        />
+
+        <button
+          type="button"
+          onClick={onToday}
+          title="رفتن به امروز"
+          className={cn(
+            'flex h-8 items-center rounded-full px-3 text-[12px] font-semibold transition-all cursor-pointer',
+            !isOnToday
+              ? 'bg-foreground text-background shadow-xs hover:opacity-90'
+              : 'bg-secondary/70 text-foreground hover:bg-secondary'
+          )}
+        >
+          امروز
+        </button>
+
+        <button
+          type="button"
+          onClick={onPrev}
+          aria-label={navLabels.prev}
+          title={navLabels.prev}
+          className="flex size-8 shrink-0 items-center justify-center rounded-full bg-secondary/70 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground cursor-pointer"
+        >
+          <RiArrowRightSLine className="size-4" />
+        </button>
+
+        <button
+          type="button"
+          onClick={onNext}
+          aria-label={navLabels.next}
+          title={navLabels.next}
+          className="flex size-8 shrink-0 items-center justify-center rounded-full bg-secondary/70 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground cursor-pointer"
+        >
+          <RiArrowLeftSLine className="size-4" />
+        </button>
+
+        {onOpenAdd && (
+          <button
+            type="button"
+            onClick={onOpenAdd}
+            aria-label="افزودن کار"
+            title="افزودن کار"
+            className="hidden size-8 items-center justify-center rounded-full bg-secondary/70 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground cursor-pointer sm:flex"
+          >
+            <RiAddLine className="size-[18px]" />
+          </button>
+        )}
+      </div>
     </header>
   );
 };

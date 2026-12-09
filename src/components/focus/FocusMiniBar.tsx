@@ -7,6 +7,7 @@ import {
   RiVolumeMuteLine,
 } from '@remixicon/react';
 import { cn } from '@/lib/utils';
+import { desktop } from '@/lib/desktop';
 import { useFocusTimer } from './FocusTimerContext';
 import { formatCountdown } from './format';
 import { onFocusTaskRequest } from './focusBus';
@@ -45,7 +46,7 @@ export const FocusMiniBar: React.FC<{ hidden?: boolean; onOpen: () => void }> = 
   const progress = Math.min(1, Math.max(0, remainingSeconds / total));
   const radius = 17;
   const circumference = 2 * Math.PI * radius;
-  const soundOn = isSoundPlaying && activeSoundId !== 'none';
+  const soundOn = isSoundPlaying && activeSoundId !== null;
   const running = timerState === 'running';
 
   return (
@@ -174,6 +175,40 @@ export const FocusTaskListener: React.FC<{ onNavigate: () => void }> = ({ onNavi
       }),
     []
   );
+
+  return null;
+};
+
+/**
+ * Applies pause/resume, mute and sound-picker actions coming from the Windows
+ * taskbar thumbnail toolbar or the small focus clock.
+ */
+export const FocusDesktopListener: React.FC<{
+  onNavigate: () => void;
+  onOpenSoundPicker: () => void;
+}> = ({ onNavigate, onOpenSoundPicker }) => {
+  const { handlePauseResume, toggleSoundPlay, handleAddOneMinute } = useFocusTimer();
+  const toggleRef = useRef(handlePauseResume);
+  const soundRef = useRef(toggleSoundPlay);
+  const addMinuteRef = useRef(handleAddOneMinute);
+  const navigateRef = useRef(onNavigate);
+  const pickerRef = useRef(onOpenSoundPicker);
+  toggleRef.current = handlePauseResume;
+  soundRef.current = toggleSoundPlay;
+  addMinuteRef.current = handleAddOneMinute;
+  navigateRef.current = onNavigate;
+  pickerRef.current = onOpenSoundPicker;
+
+  useEffect(() => {
+    if (!desktop?.onFocusCommand) return;
+    return desktop.onFocusCommand((command) => {
+      if (command === 'toggle') toggleRef.current();
+      else if (command === 'sound') soundRef.current();
+      else if (command === 'add-minute') addMinuteRef.current();
+      else if (command === 'sound-picker') pickerRef.current();
+      else if (command === 'open') navigateRef.current();
+    });
+  }, []);
 
   return null;
 };

@@ -1,5 +1,6 @@
 import { boxRepo, eventRepo, noteRepo, tagRepo, taskRepo } from '@/repositories';
 import { getTodayJalaliKey } from './jalali';
+import { isDemoMode } from './demoMode';
 
 /**
  * Guest onboarding.
@@ -146,6 +147,8 @@ export function checkAndSeedOnboarding(): Promise<boolean> {
 
 async function runOnboardingSeed(): Promise<boolean> {
   if (typeof localStorage === 'undefined') return false;
+  // The demo workspace brings its own content; the guest guide is not wanted.
+  if (isDemoMode()) return false;
   if (await isSignedIn()) return false;
 
   const cleaned = await removeLegacyDemoData();

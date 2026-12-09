@@ -85,7 +85,7 @@ export const PickerPopover: React.FC<PickerPopoverProps> = ({
       <div
         onPointerDown={(event) => event.stopPropagation()}
         style={style}
-        className="fixed flex flex-col overflow-hidden rounded-2xl border border-border/80 bg-card text-card-foreground font-sans shadow-2xl animate-in fade-in zoom-in-95 duration-150 dark:border-white/10"
+        className="app-picker-popover fixed flex flex-col overflow-hidden rounded-2xl border border-border/80 bg-popover text-popover-foreground font-sans shadow-2xl"
         dir="rtl"
       >
         {children}

@@ -2,16 +2,13 @@ import React, { useMemo, useState } from 'react';
 import type { Box, Task } from '@/types/models';
 import { taskRepo } from '@/repositories';
 import { toast } from '@/lib/toast';
-import { formatTaskDateDisplay, getTodayJalaliKey, toPersianDigits } from '@/lib/jalali';
-import { cn } from '@/lib/utils';
+import { toPersianDigits } from '@/lib/jalali';
 import { projectTasksOf } from '@/lib/projectProgress';
+import { TaskItemRow } from '@/components/stream/TaskItemRow';
 import {
   RiAddLine,
   RiArrowDownSLine,
   RiArrowRightSLine,
-  RiCalendarEventLine,
-  RiCheckLine,
-  RiFlagLine,
 } from '@remixicon/react';
 
 interface ProjectTasksProps {
@@ -26,8 +23,7 @@ const dueSortKey = (task: Task) => task.due_date || '9999/99/99';
 
 /**
  * The project's own task list: a composer, the open work, and the finished work
- * folded away. Deliberately plainer than the global task screens — inside a
- * project the only question is "what is left here?".
+ * folded away. Every row is the app's task card, so a project matches Today.
  */
 export const ProjectTasks: React.FC<ProjectTasksProps> = ({
   box,
@@ -85,75 +81,16 @@ export const ProjectTasks: React.FC<ProjectTasksProps> = ({
     }
   };
 
-  const toggle = async (task: Task) => {
-    try {
-      const recurring = Boolean(task.recurrence_rule && task.recurrence_rule !== 'none');
-      await taskRepo.toggleDone(task.id, recurring ? getTodayJalaliKey() : undefined);
-      await onChanged();
-    } catch (error) {
-      console.error('Failed to toggle a project task:', error);
-      toast.show('تغییر وضعیت کار انجام نشد');
-    }
-  };
-
-  const renderRow = (task: Task) => {
-    const completed = task.status === 'done';
-    const due = formatTaskDateDisplay(task.due_date, undefined, false, task.due_time);
-
-    return (
-      <li key={task.id} className="group flex items-start gap-2.5">
-        <button
-          type="button"
-          onClick={(event) => {
-            event.stopPropagation();
-            void toggle(task);
-          }}
-          aria-label={completed ? 'برگرداندن به کارهای باز' : 'انجام شد'}
-          className={cn(
-            'mt-0.5 flex size-[18px] shrink-0 items-center justify-center rounded-full border transition-colors',
-            completed
-              ? 'border-emerald-500/70 bg-emerald-500 text-white'
-              : 'border-border/80 text-transparent hover:border-foreground/40'
-          )}
-        >
-          <RiCheckLine className="size-3" />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onOpenTask(task)}
-          className="min-w-0 flex-1 rounded-md px-1 py-0.5 text-right transition-colors hover:bg-foreground/[0.03]"
-        >
-          <span
-            className={cn(
-              'block break-words text-[12.5px] leading-6',
-              completed ? 'text-muted-foreground line-through' : 'text-foreground'
-            )}
-          >
-            {task.title}
-          </span>
-
-          <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-muted-foreground">
-            {due && (
-              <span className="inline-flex items-center gap-1">
-                <RiCalendarEventLine className="size-3" />
-                {due}
-              </span>
-            )}
-            {task.priority ? (
-              <span className="inline-flex items-center gap-0.5 text-rose-500/80">
-                <RiFlagLine className="size-3" />
-                {toPersianDigits(task.priority)}
-              </span>
-            ) : null}
-            {task.recurrence_rule && task.recurrence_rule !== 'none' && (
-              <span>تکرارشونده</span>
-            )}
-          </span>
-        </button>
-      </li>
-    );
-  };
+  /** The app task card, exactly as Today renders it. */
+  const renderCard = (task: Task) => (
+    <TaskItemRow
+      key={task.id}
+      task={task}
+      isLast
+      onStatusChanged={onChanged}
+      onOpen={onOpenTask}
+    />
+  );
 
   return (
     <div className="flex flex-col gap-3">
@@ -188,9 +125,9 @@ export const ProjectTasks: React.FC<ProjectTasksProps> = ({
       )}
 
       {open.length > 0 && (
-        <ul className="flex flex-col gap-0.5 rounded-xl border border-border/50 bg-card/50 p-2">
-          {open.map(renderRow)}
-        </ul>
+        <div className="flex flex-col gap-1.5">
+          {open.map(renderCard)}
+        </div>
       )}
 
       {done.length > 0 && (
@@ -209,9 +146,9 @@ export const ProjectTasks: React.FC<ProjectTasksProps> = ({
           </button>
 
           {showDone && (
-            <ul className="flex flex-col gap-0.5 rounded-xl border border-border/40 bg-card/30 p-2">
-              {done.map(renderRow)}
-            </ul>
+            <div className="flex flex-col gap-1.5">
+              {done.map(renderCard)}
+            </div>
           )}
         </div>
       )}

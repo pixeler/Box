@@ -14,8 +14,38 @@ import { TodoKanban } from './TodoKanban';
 import type { Task, Tag } from '@/types/models';
 import { taskRepo, tagRepo } from '@/repositories';
 import { syncManager } from '@/lib/sync';
-import { getTodayJalaliKey, toPersianDigits } from '@/lib/jalali';
+import { extractDateOnly, getTodayJalaliKey, toPersianDigits } from '@/lib/jalali';
 import { TaskItemRow } from '@/components/stream/TaskItemRow';
+import { Segmented } from '@/components/ui/segmented';
+
+/** What the all-tasks screen shows, and in what order. */
+export type TodoFilter = 'all' | 'open' | 'overdue' | 'done';
+export type TodoSort = 'due' | 'priority' | 'created' | 'title';
+
+const isRecurringTask = (task: Task): boolean =>
+  Boolean(task.recurrence_rule && task.recurrence_rule !== 'none');
+
+const compareTasks = (sort: TodoSort) => (a: Task, b: Task): number => {
+  if (sort === 'priority') {
+    return (b.priority || 0) - (a.priority || 0) || a.title.localeCompare(b.title, 'fa');
+  }
+  if (sort === 'created') {
+    return (
+      (new Date(b.created_at || 0).getTime() || 0) -
+      (new Date(a.created_at || 0).getTime() || 0)
+    );
+  }
+  if (sort === 'title') {
+    return a.title.localeCompare(b.title, 'fa');
+  }
+  const dateA = extractDateOnly(a.due_date) || '9999/12/30';
+  const dateB = extractDateOnly(b.due_date) || '9999/12/30';
+  if (dateA !== dateB) return dateA.localeCompare(dateB);
+  return (
+    (a.due_time || '99:99').localeCompare(b.due_time || '99:99') ||
+    (b.priority || 0) - (a.priority || 0)
+  );
+};
 
 interface TodoViewProps {
   onBackToToday?: () => void;
@@ -26,6 +56,9 @@ interface TodoViewProps {
   chromeless?: boolean;
   /** Controlled list/board choice; without it this view remembers its own. */
   viewMode?: 'list' | 'kanban';
+  /** The screen's filter and sort, so the page and its controls never disagree. */
+  filter?: TodoFilter;
+  sort?: TodoSort;
 }
 
 type PriorityCategory = 'urgent' | 'medium' | 'low' | 'none';
@@ -36,6 +69,8 @@ export const TodoView: React.FC<TodoViewProps> = ({
   onViewModeChange,
   chromeless = false,
   viewMode: controlledViewMode,
+  filter = 'all',
+  sort = 'due',
 }) => {
   const [allTasks, setAllTasks] = useState<Task[]>([]);
   const [tagsMap, setTagsMap] = useState<Record<string, Tag>>({});
@@ -100,6 +135,24 @@ export const TodoView: React.FC<TodoViewProps> = ({
     });
   }, [loadTasks]);
 
+  /* Everything the screen shows, already filtered and ordered. */
+  const visibleTasks = useMemo(() => {
+    const active = allTasks.filter((task) => task.status !== 'dropped');
+    const scoped =
+      filter === 'open'
+        ? active.filter((task) => task.status === 'open')
+        : filter === 'done'
+          ? active.filter((task) => task.status === 'done')
+          : filter === 'overdue'
+            ? active.filter((task) => {
+                if (task.status !== 'open' || isRecurringTask(task)) return false;
+                const due = extractDateOnly(task.due_date);
+                return Boolean(due) && due < todayKey;
+              })
+            : active;
+    return [...scoped].sort(compareTasks(sort));
+  }, [allTasks, filter, sort, todayKey]);
+
   // Separate open tasks into priority groups and completed
   const { urgentTasks, mediumTasks, lowTasks, noneTasks, completedTasks } = useMemo(() => {
     const urgent: Task[] = [];
@@ -108,7 +161,7 @@ export const TodoView: React.FC<TodoViewProps> = ({
     const none: Task[] = [];
     const completed: Task[] = [];
 
-    allTasks.forEach((t) => {
+    visibleTasks.forEach((t) => {
       if (t.status === 'done') {
         completed.push(t);
       } else if (t.status === 'open') {
@@ -126,7 +179,10 @@ export const TodoView: React.FC<TodoViewProps> = ({
       noneTasks: none,
       completedTasks: completed,
     };
-  }, [allTasks]);
+  }, [visibleTasks]);
+
+  /* «انجام‌شده» as a filter is the whole page, so its list is already open. */
+  const showCompleted = filter === 'done' || completedOpen;
 
   const toggleSection = (cat: PriorityCategory) => {
     setOpenSections((prev) => ({ ...prev, [cat]: !prev[cat] }));
@@ -254,31 +310,16 @@ export const TodoView: React.FC<TodoViewProps> = ({
                 همه کارها
               </h1>
 
-              <div
-                role="group"
-                aria-label="نمای کارها"
-                className="flex h-8 items-center gap-0.5 rounded-lg border border-border/60 p-0.5"
-              >
-                {[
-                  { key: 'list' as const, label: 'لیست', Icon: RiListUnordered },
-                  { key: 'kanban' as const, label: 'کانبان', Icon: RiLayoutColumnLine },
-                ].map(({ key, label, Icon }) => (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => changeViewMode(key)}
-                    aria-pressed={viewMode === key}
-                    className={`flex h-7 items-center justify-center gap-1.5 rounded-md px-2 text-[12px] font-medium transition-colors ${
-                      viewMode === key
-                        ? 'bg-secondary text-foreground'
-                        : 'text-muted-foreground hover:text-foreground'
-                    }`}
-                  >
-                    <Icon className="size-3.5 shrink-0" />
-                    <span>{label}</span>
-                  </button>
-                ))}
-              </div>
+              <Segmented
+                ariaLabel="نمای کارها"
+                variant="boxed"
+                value={viewMode}
+                onChange={changeViewMode}
+                items={[
+                  { value: 'list', label: 'لیست', icon: RiListUnordered },
+                  { value: 'kanban', label: 'کانبان', icon: RiLayoutColumnLine },
+                ]}
+              />
             </div>
           </div>
 
@@ -291,7 +332,11 @@ export const TodoView: React.FC<TodoViewProps> = ({
 
         {/* 2. Priority Sections: Completely clean stream like DayStream, with pill badges for titles */}
         {viewMode === 'kanban' ? (
-          <TodoKanban tasks={allTasks} onChanged={loadTasks} />
+          <TodoKanban tasks={visibleTasks} onChanged={loadTasks} />
+        ) : visibleTasks.length === 0 ? (
+          <p className="px-5 py-10 text-center text-[12.5px] text-muted-foreground">
+            {filter === 'done' ? 'هنوز کاری انجام نشده' : 'چیزی برای نشان دادن نیست'}
+          </p>
         ) : (
         <div className="w-full space-y-2 select-none">
           {/* -------------------------------------------------------------
@@ -396,7 +441,7 @@ export const TodoView: React.FC<TodoViewProps> = ({
                   <RiCheckLine className="w-3.5 h-3.5 text-emerald-500 stroke-[2.5]" />
                   <span className="text-foreground tracking-tight">انجام‌شده‌ها</span>
                   <span className="text-foreground/75 font-normal">({toPersianDigits(completedTasks.length)})</span>
-                  {completedOpen ? (
+                  {showCompleted ? (
                     <RiArrowDownSLine className="w-3.5 h-3.5 text-foreground/60" />
                   ) : (
                     <RiArrowUpSLine className="w-3.5 h-3.5 text-foreground/60" />
@@ -404,7 +449,7 @@ export const TodoView: React.FC<TodoViewProps> = ({
                 </button>
               </div>
 
-              {completedOpen && (
+              {showCompleted && (
                 <div className="w-full flex flex-col opacity-75">
                   {completedTasks.map((task, idx) => (
                     <TaskItemRow

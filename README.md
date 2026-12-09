@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-3b82f6.svg" /></a>
-  <img alt="Version" src="https://img.shields.io/badge/version-0.3.0-6b7280.svg" />
+  <img alt="Version" src="https://img.shields.io/badge/version-0.4.0-6b7280.svg" />
   <img alt="Platforms" src="https://img.shields.io/badge/platform-web%20%7C%20windows%20%7C%20macos%20%7C%20linux%20%7C%20android-6b7280.svg" />
   <img alt="PRs welcome" src="https://img.shields.io/badge/PRs-welcome-brightgreen.svg" />
 </p>
@@ -25,6 +25,13 @@ data between devices when you ask it to.
 
 It is not a SaaS. There is no account requirement, no telemetry and no server
 in the middle of a note you are writing.
+
+<p align="center">
+  <img src="assets/screenshots/demo-today.png" width="100%" alt="Box — the today view, filled by the demo workspace" />
+</p>
+
+The screenshot above comes from **demo mode**: sample tasks, notes, events and
+focus sessions for a whole month and year, made for screenshots and videos.
 
 ## Features
 
@@ -68,6 +75,14 @@ in the middle of a note you are writing.
 ### Focus
 - Pomodoro-style sessions with ambient soundscapes, a taskbar badge on Windows
   and a focus history you can actually learn from.
+
+### Demo mode
+- **Settings → About → demo mode** fills the workspace with sample tasks, notes,
+  events, labels and focus sessions across the current month and year, so the app
+  is ready to photograph or record without showing your real work.
+- The demo keeps its own local database, so your real data is never touched, and
+  cloud sync stays off while demo mode is on. **Exit demo mode** in the same place
+  brings your own workspace back.
 
 ### Everywhere
 - **PWA** for the browser, a **Windows/macOS/Linux desktop shell** (Electron) that
@@ -121,6 +136,7 @@ project to create the `user_sync` table and its row-level-security policies.
 | `pnpm preview` | Serve the production build |
 | `pnpm desktop:dev` | Run the Electron shell against the local build |
 | `pnpm desktop:dist` | Build the Windows portable executable |
+| `pnpm desktop:dist:win` | Build the Windows portable `exe`, the `setup` installer and a `zip` |
 | `pnpm android:build` | Sync Capacitor and assemble a release APK |
 
 ## Project layout
@@ -173,6 +189,13 @@ security related, please read [SECURITY.md](SECURITY.md) first.
 این یک سرویس اشتراکی نیست: نه حساب اجباری، نه تحلیل رفتار، نه سروری وسط یادداشتی
 که در حال نوشتنش هستی.
 
+<p align="center">
+  <img src="assets/screenshots/demo-today.png" width="100%" alt="جعبه — نمای امروز، پر شده با فضای کاری دمو" />
+</p>
+
+تصویر بالا از **حالت دمو** است: کار، یادداشت، رویداد و جلسهٔ تمرکز نمونه برای یک
+ماه و یک سال کامل، ساخته‌شده برای عکس و ویدیو.
+
 ### قابلیت‌ها
 
 #### یادداشت‌ها
@@ -214,6 +237,14 @@ security related, please read [SECURITY.md](SECURITY.md) first.
 #### تمرکز
 - جلسه‌های پومودورو با صداهای محیطی، نشان روی تسک‌بار ویندوز و تاریخچهٔ تمرکزی که
   واقعاً می‌شود از آن یاد گرفت.
+
+#### حالت دمو
+- **تنظیمات → درباره → حالت دمو** فضای کار را با کار، یادداشت، رویداد، برچسب و
+  جلسهٔ تمرکز نمونه در طول ماه و سال جاری پر می‌کند تا برنامه بدون نمایش کارهای
+  واقعی، آمادهٔ عکس یا ویدیو باشد.
+- دمو پایگاه‌دادهٔ محلی جداگانهٔ خودش را دارد، پس دادهٔ واقعی دست نمی‌خورد و در طول
+  دمو همگام‌سازی ابری خاموش می‌ماند. **خروج از حالت دمو** در همان بخش، فضای کار
+  خودت را برمی‌گرداند.
 
 #### همه‌جا
 - **PWA** برای مرورگر، **پوستهٔ دسکتاپ** ویندوز/مک/لینوکس (Electron) که بدون قاب و
@@ -268,6 +299,7 @@ SQL موجود در [`supabase_schema.sql`](supabase_schema.sql) را در پر�
 | `pnpm preview` | سرو بیلد تولیدی |
 | `pnpm desktop:dev` | اجرای پوستهٔ Electron روی بیلد محلی |
 | `pnpm desktop:dist` | ساخت فایل اجرایی قابل‌حمل ویندوز |
+| `pnpm desktop:dist:win` | ساخت نسخهٔ قابل‌حمل، نصب‌کنندهٔ `setup` و فایل `zip` ویندوز |
 | `pnpm android:build` | همگام‌سازی Capacitor و ساخت APK |
 
 ### ساختار پروژه

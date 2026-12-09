@@ -2,6 +2,7 @@ import { updateStatusBarTheme, updateKeyboardTheme } from './capacitor';
 
 export type ThemeId =
   // Product themes
+  | 'gravity-dark'
   | 'claude-dark'
   | 'claude-light'
   // Legacy dark themes
@@ -43,6 +44,20 @@ export interface ThemeConfig {
 
 export const THEMES: ThemeConfig[] = [
   // --- Product themes ---
+  {
+    id: 'gravity-dark',
+    name: 'جاذبه',
+    nameEn: 'Gravity',
+    mode: 'dark',
+    description: 'سیاه عمیق آنتی‌گراویتی با سایدبار زغالی، خطوط دقیق و حرکت نرم منوها',
+    previewColors: {
+      bg: '#070709',
+      card: '#111015',
+      border: '#27262b',
+      text: '#efeff4',
+      accent: '#528ff5',
+    },
+  },
   {
     id: 'claude-dark',
     name: 'جعبه تاریک',
@@ -317,6 +332,21 @@ export const THEMES: ThemeConfig[] = [
 
 export const DARK_THEMES = THEMES.filter((t) => t.mode === 'dark');
 export const LIGHT_THEMES = THEMES.filter((t) => t.mode === 'light');
+
+/**
+ * Themes that carry the soft-surface motion family (arrive, settle, leave).
+ * Everything not listed keeps the older, instant behaviour; the list is the
+ * single place to widen the treatment during the rollout.
+ */
+export const SOFT_MOTION_THEMES: ThemeId[] = ['gravity-dark'];
+
+export function isSoftMotionTheme(themeId: string | null | undefined): boolean {
+  if (typeof document !== 'undefined') {
+    const depth = document.documentElement.getAttribute('data-depth');
+    if (depth) return depth !== 'off';
+  }
+  return SOFT_MOTION_THEMES.includes((themeId ?? '') as ThemeId);
+}
 
 const STORAGE_KEY = 'second_brain_theme';
 const THEME_MIGRATION_KEY = 'second_brain_theme_migrated_to_claude';

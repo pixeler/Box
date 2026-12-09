@@ -7,6 +7,9 @@ export default {
   ],
   theme: {
     extend: {
+      // Half steps exist between 3 and 5 only in the default scale; the UI uses
+      // `size-4.5` for the icon scale next to 4 and 5, so it needs a value.
+      spacing: { '4.5': '1.125rem' },
       fontFamily: {
         sans: ["Dana", "system-ui", "sans-serif"],
         dana: ["Dana", "system-ui", "sans-serif"],

@@ -1,0 +1,428 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src 'self' data:; img-src data:;"
+    />
+    <style>
+      @font-face {
+        font-family: "Dana";
+        src: url("../dist/fonts/Dana/DanaVF.woff2") format("woff2-variations"),
+          url("../dist/fonts/Dana/DanaVF.woff2") format("woff2");
+        font-weight: 100 900;
+        font-style: normal;
+        font-display: swap;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        overflow: hidden;
+        background: transparent;
+      }
+
+      body {
+        display: flex;
+        align-items: center;
+        justify-content: flex-start;
+        padding: 7px;
+        color: #f5f5f5;
+        font-family: "Dana", "Segoe UI", Tahoma, sans-serif;
+        -webkit-font-smoothing: antialiased;
+        user-select: none;
+      }
+
+      button {
+        margin: 0;
+        padding: 0;
+        border: 0;
+        outline: 0;
+        color: inherit;
+        font: inherit;
+        background: transparent;
+        cursor: pointer;
+        -webkit-app-region: no-drag;
+      }
+
+      .hud {
+        display: flex;
+        align-items: center;
+        flex: 0 0 auto;
+        gap: 4px;
+        width: fit-content;
+        max-width: 100%;
+        height: 50px;
+        padding: 4px;
+        padding-inline-start: 10px;
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        border-radius: 9999px;
+        background:
+          linear-gradient(180deg, rgba(30, 31, 32, 0.94), rgba(13, 14, 15, 0.9));
+        box-shadow:
+          0 16px 44px -14px rgba(0, 0, 0, 0.55),
+          0 0 0 1px rgba(255, 255, 255, 0.05),
+          inset 0 1px 0 rgba(255, 255, 255, 0.06);
+        backdrop-filter: blur(40px);
+        -webkit-backdrop-filter: blur(40px);
+      }
+
+      .icon-button {
+        display: flex;
+        flex: 0 0 28px;
+        align-items: center;
+        justify-content: center;
+        width: 28px;
+        height: 28px;
+        border-radius: 9999px;
+        color: rgba(255, 255, 255, 0.56);
+        transition: color 160ms ease, background-color 160ms ease;
+      }
+
+      .icon-button:hover {
+        color: rgba(255, 255, 255, 0.92);
+        background: rgba(255, 255, 255, 0.08);
+      }
+
+      .icon-button svg {
+        width: 16px;
+        height: 16px;
+      }
+
+      .summary {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+        padding: 4px 0;
+        border-radius: 9999px;
+      }
+
+      .task {
+        max-width: 120px;
+        overflow: hidden;
+        color: rgba(255, 255, 255, 0.58);
+        font-size: 11px;
+        line-height: 16px;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .time {
+        flex: 0 0 auto;
+        color: #f5f5f5;
+        font-size: 15px;
+        font-variant-numeric: tabular-nums;
+        font-weight: 600;
+        line-height: 1;
+        direction: ltr;
+        unicode-bidi: isolate;
+      }
+
+      .divider {
+        flex: 0 0 1px;
+        width: 1px;
+        height: 20px;
+        margin: 0 4px;
+        background: rgba(255, 255, 255, 0.12);
+      }
+
+      .add,
+      .sound {
+        display: flex;
+        flex: 0 0 28px;
+        align-items: center;
+        justify-content: center;
+        width: 28px;
+        height: 28px;
+        border-radius: 9999px;
+        transition: color 160ms ease, background-color 160ms ease;
+      }
+
+      .add {
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        background: rgba(255, 255, 255, 0.1);
+        color: #f5f5f5;
+        font-size: 10px;
+        font-weight: 700;
+        line-height: 1;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .add:hover {
+        background: rgba(255, 255, 255, 0.2);
+      }
+
+      .sound {
+        position: relative;
+        color: rgba(255, 255, 255, 0.56);
+      }
+
+      .sound:hover {
+        color: rgba(255, 255, 255, 0.92);
+        background: rgba(255, 255, 255, 0.08);
+      }
+
+      .sound svg {
+        width: 16px;
+        height: 16px;
+      }
+
+      .music-icon,
+      .sound-dot {
+        display: none;
+      }
+
+      .sound.on {
+        color: #34d399;
+      }
+
+      .sound.on .music-icon {
+        display: block;
+      }
+
+      .sound.on .sound-icon {
+        display: none;
+      }
+
+      .sound.on .sound-dot {
+        position: absolute;
+        top: -1px;
+        inset-inline-end: -1px;
+        display: block;
+        width: 6px;
+        height: 6px;
+        border-radius: 9999px;
+        background: #34d399;
+      }
+
+      .progress {
+        position: relative;
+        display: flex;
+        flex: 0 0 40px;
+        align-items: center;
+        justify-content: center;
+        width: 40px;
+        height: 40px;
+      }
+
+      .progress > svg {
+        position: absolute;
+        inset: 0;
+        width: 40px;
+        height: 40px;
+        pointer-events: none;
+        transform: rotate(-90deg);
+      }
+
+      .ring-track {
+        fill: none;
+        stroke: rgba(255, 255, 255, 0.1);
+        stroke-width: 2;
+      }
+
+      .ring-progress {
+        fill: none;
+        stroke: #34d399;
+        stroke-linecap: round;
+        stroke-width: 2.5;
+        stroke-dasharray: 106.814;
+        stroke-dashoffset: 0;
+        transition: stroke-dashoffset 500ms linear, stroke 160ms ease;
+      }
+
+      .toggle {
+        position: relative;
+        z-index: 1;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 32px;
+        height: 32px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        border-radius: 9999px;
+        background: rgba(255, 255, 255, 0.1);
+        color: #f5f5f5;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
+        transition: background-color 160ms ease, border-color 160ms ease;
+      }
+
+      .toggle:hover {
+        border-color: rgba(255, 255, 255, 0.22);
+        background: rgba(255, 255, 255, 0.2);
+      }
+
+      .toggle svg {
+        width: 14px;
+        height: 14px;
+      }
+
+      .play-icon {
+        display: none;
+      }
+
+      body[data-state="paused"] .ring-progress {
+        stroke: #fbbf24;
+      }
+
+      body[data-state="paused"] .pause-icon {
+        display: none;
+      }
+
+      body[data-state="paused"] .play-icon {
+        display: block;
+      }
+    </style>
+  </head>
+  <body data-state="running">
+    <div class="hud" role="group" aria-label="تمرکز در جریان">
+      <button
+        class="icon-button"
+        type="button"
+        data-command="dismiss"
+        title="بستن توست (تمرکز ادامه دارد)"
+        aria-label="بستن توست (تمرکز ادامه دارد)"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+          <path d="M6 6l12 12M18 6L6 18" />
+        </svg>
+      </button>
+
+      <button class="summary" type="button" data-command="open" title="رفتن به بخش تمرکز">
+        <span class="task" id="task-label">تمرکز آزاد</span>
+        <span class="time" id="time">۳۰:۰۰</span>
+      </button>
+
+      <span class="divider" aria-hidden="true"></span>
+
+      <button
+        class="add"
+        type="button"
+        data-command="add-minute"
+        title="یک دقیقه بیشتر"
+        aria-label="یک دقیقه بیشتر"
+      >
+        +۱
+      </button>
+
+      <button
+        class="sound"
+        id="sound-button"
+        type="button"
+        data-command="sound"
+        title="پخش صدای تمرکز"
+        aria-label="پخش صدای تمرکز"
+      >
+        <svg
+          class="sound-icon"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <path d="M4 9v6h4l5 4V5L8 9H4z" />
+          <path d="M17 9l4 6M21 9l-4 6" />
+        </svg>
+        <svg
+          class="music-icon"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <path d="M9 18V5l10-2v13" />
+          <circle cx="6" cy="18" r="3" />
+          <circle cx="16" cy="16" r="3" />
+        </svg>
+        <span class="sound-dot" aria-hidden="true"></span>
+      </button>
+
+      <div class="progress">
+        <svg viewBox="0 0 40 40" aria-hidden="true">
+          <circle class="ring-track" cx="20" cy="20" r="17"></circle>
+          <circle class="ring-progress" id="ring-progress" cx="20" cy="20" r="17"></circle>
+        </svg>
+        <button
+          class="toggle"
+          type="button"
+          data-command="toggle"
+          title="توقف تمرکز"
+          aria-label="توقف تمرکز"
+        >
+          <svg
+            class="pause-icon"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.2"
+            stroke-linecap="round"
+          >
+            <path d="M9 5v14M15 5v14" />
+          </svg>
+          <svg class="play-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M8 5.4c0-.9 1-1.5 1.8-1l9 6.6a1.2 1.2 0 0 1 0 2l-9 6.6c-.8.5-1.8-.1-1.8-1V5.4z" />
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <script>
+      const taskLabel = document.getElementById('task-label');
+      const timeLabel = document.getElementById('time');
+      const soundButton = document.getElementById('sound-button');
+      const ringProgress = document.getElementById('ring-progress');
+      const toggleButton = document.querySelector('[data-command="toggle"]');
+      const ringLength = 2 * Math.PI * 17;
+      const persianDigits = '۰۱۲۳۴۵۶۷۸۹';
+
+      const toPersian = (value) => String(value).replace(/\d/g, (digit) => persianDigits[Number(digit)]);
+
+      function render(state) {
+        if (!state) return;
+
+        const running = state.timerState === 'running';
+        const paused = state.timerState === 'paused';
+        const remaining = Math.max(0, Math.round(Number(state.remainingSeconds) || 0));
+        const duration = Math.max(1, Math.round(Number(state.durationSeconds) || 1));
+        const minutes = Math.floor(remaining / 60);
+        const seconds = remaining % 60;
+        const progress = Math.min(1, Math.max(0, remaining / duration));
+        const soundOn = Boolean(state.hasSound && state.isSoundPlaying);
+
+        document.body.dataset.state = paused ? 'paused' : 'running';
+        taskLabel.textContent = state.taskTitle || 'تمرکز آزاد';
+        timeLabel.textContent = `${toPersian(String(minutes).padStart(2, '0'))}:${toPersian(
+          String(seconds).padStart(2, '0')
+        )}`;
+        ringProgress.style.strokeDashoffset = String(ringLength * (1 - progress));
+
+        soundButton.classList.toggle('on', soundOn);
+        soundButton.title = soundOn ? 'قطع صدای تمرکز' : 'پخش صدای تمرکز';
+        soundButton.setAttribute('aria-label', soundButton.title);
+
+        toggleButton.title = running ? 'توقف تمرکز' : 'ادامه تمرکز';
+        toggleButton.setAttribute('aria-label', toggleButton.title);
+      }
+
+      document.querySelectorAll('[data-command]').forEach((button) => {
+        button.addEventListener('click', (event) => {
+          event.stopPropagation();
+          window.focusHud?.command(button.dataset.command);
+        });
+      });
+
+      window.focusHud?.onState(render);
+    </script>
+  </body>
+</html>

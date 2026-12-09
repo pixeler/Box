@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from 'react';
+import { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { AppShell } from './components/shell/AppShell';
 import { MobileScrollArea } from './components/layout/MobileScrollArea';
 import { QuickCaptureInput } from './components/capture/QuickCaptureInput';
@@ -15,7 +15,7 @@ import { ToastContainer } from './components/ui/Toast';
 import { AssistantDock } from './components/assistant/AssistantDock';
 import { startMcpBridge } from './lib/ai/mcpBridge';
 import { DATA_CHANGED_EVENT } from './lib/ai/refresh';
-import { FocusMiniBar, FocusTaskListener } from './components/focus/FocusMiniBar';
+import { FocusDesktopListener, FocusMiniBar, FocusTaskListener } from './components/focus/FocusMiniBar';
 
 // Heavy, non-first-screen views are split out of the boot bundle. They are
 // prefetched while the app is idle, so switching tabs still feels instant.
@@ -37,6 +37,17 @@ const CalendarView = lazy(() =>
 const SettingsDialog = lazy(() =>
   import('./components/settings/SettingsDialog').then((m) => ({ default: m.SettingsDialog }))
 );
+const UpcomingView = lazy(() =>
+  import('./components/tasks/UpcomingView').then((m) => ({ default: m.UpcomingView }))
+);
+const SavedView = lazy(() =>
+  import('./components/saved/SavedView').then((m) => ({ default: m.SavedView }))
+);
+const CollectionsView = lazy(() =>
+  import('./components/collections/CollectionsView').then((m) => ({
+    default: m.CollectionsView,
+  }))
+);
 const SearchModal = lazy(() =>
   import('./components/search/SearchModal').then((m) => ({ default: m.SearchModal }))
 );
@@ -46,26 +57,23 @@ const LoginModal = lazy(() =>
 const ReviewView = lazy(() => import('./components/review/ReviewView'));
 
 import { getDailyQuote } from './lib/quotes';
-import { useMediaQuery } from './lib/device';
 import { goBack, goForward, navigate, parseHash, useRoute } from './lib/router';
 import { runWhenIdle } from './lib/idle';
-import { ResurfacingSection } from './components/stream/ResurfacingSection';
 
 import { taskRepo, noteRepo, eventRepo, tagRepo } from './repositories';
+import type { Note } from './types/models';
 import { syncWidgetData } from './lib/widget';
 import {
   getTodayJalaliKey,
   formatJalaliKey,
-  formatJalaliDisplay,
   getJalaliDate,
-  parseJalaliKey,
   extractDateOnly,
   addJalaliDays,
-  toPersianDigits,
 } from './lib/jalali';
 import { isTaskOccurringOnDate } from './lib/recurrence';
 import { checkAndSeedOnboarding } from './lib/seed';
 import { type ThemeId, getStoredTheme, applyTheme } from './lib/theme';
+import { applyAppearance, getStoredAppearance } from './lib/appearance';
 import type { Task, EventItem, Tag, TimeOfDay } from './types/models';
 import { DailyGoalCelebration } from './components/common/DailyGoalCelebration';
 import { useAuth } from './lib/auth';
@@ -74,66 +82,37 @@ import { OnboardingDialog, ONBOARDING_DONE_KEY } from './components/onboarding/O
 import { IS_CLOUD_BUILD } from './lib/localData';
 import { markWeeklyReviewSeen, shouldPromptWeeklyReview } from './lib/review';
 
-/** One note window for the whole app, so a note opened from a task or the
- *  sidebar works no matter which tab is mounted. */
+/** Global listener for creating notes from outside NotebookProvider + template editor window.
+ *  Regular notes now render inline inside AppShell (side-peek on first click, full workspace page when expanded). */
 const GlobalNoteEditor = () => {
   const {
-    editingNote,
-    noteEditModalOpen,
-    setNoteEditModalOpen,
-    setEditingNote,
-    noteViewModeOverride,
-    setNoteViewModeOverride,
     loadData,
-    boxes,
-    setCurrentFolderId,
     handleCreateNewNote,
     editingTemplate,
     setEditingTemplate,
     templateEditorOpen,
     setTemplateEditorOpen,
+    openNoteInPeek,
   } = useNotebook();
 
   // The shell's own "new note" button lives outside this provider's tree, so
   // it asks for a note through an event instead of a second copy of the handler.
   useEffect(() => {
     const open = () => handleCreateNewNote();
+    const openPeek = (e: Event) => {
+      const note = (e as CustomEvent<Note>).detail;
+      if (note) openNoteInPeek(note);
+    };
     window.addEventListener('box:new-note', open);
-    return () => window.removeEventListener('box:new-note', open);
-  }, [handleCreateNewNote]);
-
-  /** The note's folder path, root first: the breadcrumb in the note header. */
-  const folderTrail = useMemo(() => {
-    const chain: { id: string; title: string }[] = [];
-    const seen = new Set<string>();
-    let cursorId: string | null | undefined = editingNote?.box_id ?? null;
-    while (cursorId && !seen.has(cursorId)) {
-      seen.add(cursorId);
-      const box = boxes.find((item) => item.id === cursorId);
-      if (!box) break;
-      chain.unshift({ id: box.id, title: box.title });
-      cursorId = box.parent_id ?? null;
-    }
-    return chain;
-  }, [boxes, editingNote?.box_id]);
+    window.addEventListener('box:open-note-peek', openPeek);
+    return () => {
+      window.removeEventListener('box:new-note', open);
+      window.removeEventListener('box:open-note-peek', openPeek);
+    };
+  }, [handleCreateNewNote, openNoteInPeek]);
 
   return (
     <>
-      <NoteEditModal
-        key={editingNote?.id ?? 'empty'}
-        note={editingNote}
-        isOpen={noteEditModalOpen}
-        initialViewMode={noteViewModeOverride ?? undefined}
-        folderTrail={folderTrail}
-        onOpenFolder={(folderId) => setCurrentFolderId(folderId)}
-        onClose={() => {
-          setNoteEditModalOpen(false);
-          setEditingNote(null);
-          setNoteViewModeOverride(null);
-        }}
-        onSaved={loadData}
-      />
-
       {/* A template is written in the same window as a note. */}
       {editingTemplate && (
         <NoteEditModal
@@ -150,7 +129,6 @@ const GlobalNoteEditor = () => {
           }}
         />
       )}
-
     </>
   );
 };
@@ -194,24 +172,8 @@ export function App() {
     setGlassOpacity(opacity);
     localStorage.setItem('second_brain_glass_opacity', String(opacity));
   };
-  /** One screen for every task: today, a week, a month, a year or all of them. */
-  const [taskRange, setTaskRange] = useState<TaskRange>(() => {
-    try {
-      const saved = localStorage.getItem('box:tasks-range');
-      if (
-        saved === 'today' ||
-        saved === 'week' ||
-        saved === 'month' ||
-        saved === 'year' ||
-        saved === 'all'
-      ) {
-        return saved;
-      }
-    } catch {
-      /* Storage disabled: the screen opens on today. */
-    }
-    return 'today';
-  });
+  /** Today screen stays focused on 'today'; Calendar now lives on its own tab. */
+  const [taskRange, setTaskRange] = useState<TaskRange>('today');
 
   const handleTaskRangeChange = (range: TaskRange) => {
     setTaskRange(range);
@@ -235,15 +197,15 @@ export function App() {
   const [events, setEvents] = useState<EventItem[]>([]);
   const [pinnedTasks, setPinnedTasks] = useState<Task[]>([]);
   const [overdueTasks, setOverdueTasks] = useState<Task[]>([]);
-  const [futureTasks, setFutureTasks] = useState<Task[]>([]);
-  const [futureEvents, setFutureEvents] = useState<EventItem[]>([]);
   const [tagsMap, setTagsMap] = useState<Record<string, Tag>>({});
   const [_datesWithItems, setDatesWithItems] = useState<Set<string>>(new Set());
   const [searchOpen, setSearchOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('main');
   const [quickCaptureOpen, setQuickCaptureOpen] = useState(false);
+  const [focusSoundPickerRequest, setFocusSoundPickerRequest] = useState(0);
   const [quickCaptureInitialTab, setQuickCaptureInitialTab] = useState<'task' | 'note'>('task');
+  const [quickCaptureRecurrence, setQuickCaptureRecurrence] = useState<string | null>(null);
   const [inlineAddSection, setInlineAddSection] = useState<TimeOfDay | null>(null);
 
   /**
@@ -301,6 +263,9 @@ export function App() {
   const [quickCaptureTimeOfDay, setQuickCaptureTimeOfDay] = useState<TimeOfDay | undefined>(undefined);
   const [newlyAddedTaskId, setNewlyAddedTaskId] = useState<string | null>(null);
   const [calendarRefreshKey, setCalendarRefreshKey] = useState<number>(0);
+  // Bumped on every day reload, so screens that keep their own task copy
+  // (the today insight and the inbox) stay in step with the day stream.
+  const [dayDataVersion, setDayDataVersion] = useState<number>(0);
 
   // Always-current date key, so deferred (idle) work never reads a stale value.
   const selectedDateKeyRef = useRef(selectedDateKey);
@@ -329,8 +294,6 @@ export function App() {
   const goalPillRef = useRef<HTMLParagraphElement | null>(null);
   const isInitialLoadRef = useRef(true);
   const [isInitialLoading, setIsInitialLoading] = useState(true);
-  // Two-column "today + overdue" layout only where both columns have room.
-  const isWideDayLayout = useMediaQuery('(min-width: 1200px)');
 
   // Listen to cloud sync state
   useEffect(() => {
@@ -339,14 +302,16 @@ export function App() {
     });
   }, []);
 
-  // Apply active theme on mount and change
+  // Apply active theme & appearance (surface mode, accent, depth, text scale) on mount and change
   useEffect(() => {
     applyTheme(theme);
+    applyAppearance(getStoredAppearance());
   }, [theme]);
 
   const handleThemeChange = (newTheme: ThemeId) => {
     setTheme(newTheme);
     applyTheme(newTheme);
+    applyAppearance(getStoredAppearance());
   };
 
   // Wallpaper change with persistence
@@ -431,7 +396,7 @@ export function App() {
         }
       }
 
-      // 3. Add Note shortcut: N or Persian 'د' (KeyN)
+      // 3. New item menu shortcut: N or Persian 'د' (KeyN)
       if (
         !e.ctrlKey &&
         !e.metaKey &&
@@ -440,8 +405,7 @@ export function App() {
       ) {
         if (!quickCaptureOpen && !searchOpen) {
           e.preventDefault();
-          setQuickCaptureInitialTab('note');
-          setQuickCaptureOpen(true);
+          window.dispatchEvent(new Event('box:open-new-menu'));
         }
       }
 
@@ -490,12 +454,13 @@ export function App() {
       allTags.forEach((t) => (tMap[t.id] = t));
 
       const normTarget = extractDateOnly(targetDateKey);
+      const realTodayKey = getTodayJalaliKey();
+      const overdueCutoff = normTarget < realTodayKey ? normTarget : realTodayKey;
 
       // In-memory filtering instead of hitting IndexedDB multiple times
       const dayEvents = allEventsList.filter((e) => extractDateOnly(e.start_at) === normTarget);
 
       const overdue: Task[] = [];
-      const futureT: Task[] = [];
       const pinnedT: Task[] = [];
 
       allTasksList.forEach((t) => {
@@ -507,10 +472,7 @@ export function App() {
           const taskDate = extractDateOnly(t.due_date);
           const isDone = t.status === 'done';
 
-          if (taskDate && !isDone) {
-            if (taskDate < normTarget) overdue.push(t);
-            else if (taskDate > normTarget) futureT.push(t);
-          }
+          if (taskDate && !isDone && taskDate < overdueCutoff) overdue.push(t);
         }
       });
 
@@ -524,7 +486,6 @@ export function App() {
         if (dateCmp !== 0) return dateCmp;
         return (new Date(b.created_at || 0).getTime() || 0) - (new Date(a.created_at || 0).getTime() || 0);
       });
-      futureT.sort((a, b) => extractDateOnly(a.due_date).localeCompare(extractDateOnly(b.due_date)));
 
       const dayTasks = allTasksList
         .filter(
@@ -605,11 +566,6 @@ export function App() {
 
       isInitialLoadRef.current = false;
 
-      const futureEv = allEventsList.filter((e) => {
-        const ep = extractDateOnly(e.start_at);
-        return ep !== '' && ep > targetDateKey;
-      });
-
       // Batch all updates together with displayedDateKey
       setTagsMap(tMap);
       setTasks(dayTasks);
@@ -617,8 +573,6 @@ export function App() {
       setPinnedTasks(pinnedT);
       setDatesWithItems(dSet);
       setOverdueTasks(overdue);
-      setFutureTasks(futureT);
-      setFutureEvents(futureEv);
       setDisplayedDateKey(targetDateKey);
 
       // Sync summary to native Android home screen widget
@@ -629,6 +583,7 @@ export function App() {
         nextTaskTitle: openDayTasks[0]?.title || (dayTasks.length > 0 ? 'همه کارهای امروز انجام شد ✨' : 'کاری برای امروز ثبت نشده'),
       });
       setIsInitialLoading(false);
+      setDayDataVersion((version) => version + 1);
     } catch (err) {
       console.error('Failed loading day data:', err);
       setIsInitialLoading(false);
@@ -717,8 +672,6 @@ export function App() {
     await loadDayData();
   };
 
-  const displayedJalali = parseJalaliKey(displayedDateKey);
-
   const profileBaseProps = {
     currentWallpaper: wallpaper,
     onWallpaperChange: handleWallpaperChange,
@@ -741,6 +694,13 @@ export function App() {
     if (dateKey) setSelectedDateKey(dateKey);
     setActiveTab('day');
   };
+
+  const openFocusView = useCallback(() => setActiveTab('focus'), [setActiveTab]);
+  const openFocusSoundPicker = useCallback(() => {
+    setActiveTab('focus');
+    setFocusSoundPickerRequest((request) => request + 1);
+  }, [setActiveTab]);
+  const handleFocusSoundPickerHandled = useCallback(() => setFocusSoundPickerRequest(0), []);
 
   // A task chip in the assistant's chat is a real link: it lands on the day the
   // task belongs to and highlights it there.
@@ -786,6 +746,16 @@ export function App() {
     <div key={activeTab} className="tab-pane flex min-h-0 w-full flex-1 flex-col">
       {activeTab === 'calendar' ? (
         calendarPane
+      ) : activeTab === 'upcoming' ? (
+        <UpcomingView onDataChanged={loadDayData} />
+      ) : activeTab === 'collections' ? (
+        <CollectionsView />
+      ) : activeTab === 'saved' ? (
+        <SavedView
+          onOpenNote={(note) => {
+            window.dispatchEvent(new CustomEvent('box:open-note-peek', { detail: note }));
+          }}
+        />
       ) : activeTab === 'notebook' ? (
         <div className="mx-auto flex h-full min-h-0 w-full max-w-[1000px] flex-1 flex-col overflow-hidden">
           {route.section === 'tags' ? (
@@ -799,7 +769,10 @@ export function App() {
           className="flex-1 min-h-0"
           contentClassName="mx-auto w-full max-w-[var(--content-max)] pb-0 pt-0 flex min-h-full flex-col"
         >
-          <FocusView />
+          <FocusView
+            soundPickerRequest={focusSoundPickerRequest}
+            onSoundPickerRequestHandled={handleFocusSoundPickerHandled}
+          />
         </MobileScrollArea>
       ) : (
             <TasksView
@@ -809,9 +782,22 @@ export function App() {
               onSelectDate={setSelectedDateKey}
               onOpenAdd={() => {
                 setQuickCaptureInitialTab('task');
+                setQuickCaptureRecurrence(null);
                 setInlineAddSection('anytime');
               }}
+              onOpenAddForHabit={() => {
+                setQuickCaptureInitialTab('task');
+                setQuickCaptureRecurrence('daily');
+                setQuickCaptureOpen(true);
+              }}
+              onAddTaskForDate={(dateKey) => {
+                setSelectedDateKey(dateKey);
+                setQuickCaptureInitialTab('task');
+                setQuickCaptureRecurrence(null);
+                setQuickCaptureOpen(true);
+              }}
               onTaskChanged={loadDayData}
+              dataVersion={dayDataVersion}
               renderCalendar={(mode) => (
                 <CalendarView
                   chromeless
@@ -833,44 +819,28 @@ export function App() {
                   key={displayedDateKey}
                   className="w-full flex-1 flex flex-col day-pane-enter"
                 >
-              {/* The tasks screen owns the date and the arrows; the day keeps
-                  only its quote, which belongs to today specifically. */}
-              <div className="w-full px-5 pt-4 sm:px-6 sm:pt-5">
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-2 select-none">
+              {/* The tasks screen owns the title, the month strip and the
+                  insight; the day keeps its quote and its stream. */}
+              <div className="w-full px-4 pt-4 sm:px-5 sm:pt-5">
+                <div className="flex items-center gap-3">
                   <p
                     ref={goalPillRef}
-                    className="min-w-[12rem] flex-1 text-[14px] leading-7 text-subtle"
+                    className="min-w-0 flex-1 text-[12.5px] leading-6 text-subtle"
                   >
                     {getDailyQuote(displayedDateKey)}
                   </p>
-                  <span className="text-[11.5px] leading-5 text-muted-foreground">
-                    {formatJalaliDisplay(displayedJalali)} · {toPersianDigits(tasks.length)} کار
-                  </span>
+                  <JournalButton
+                    dateKey={displayedDateKey}
+                    tasks={tasks}
+                    overdueTasks={overdueTasks}
+                  />
                 </div>
               </div>
 
-              <div className="grid w-full items-start gap-x-10 px-5 pb-24 pt-6 sm:px-6 sm:pt-7 min-[1200px]:grid-cols-[minmax(0,498px)_minmax(0,1fr)]">
-                {/* Today column */}
-                <div className="flex w-full min-w-0 flex-col">
-                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 pb-2 select-none">
-                    <h2 className="text-[14.5px] font-semibold tracking-tight text-foreground">
-                      {formatJalaliDisplay(displayedJalali)}
-                    </h2>
-                    <span className="text-[11.5px] leading-5 text-muted-foreground">
-                      {toPersianDigits(tasks.length)} کار
-                    </span>
-                    <div className="ms-auto">
-                      <JournalButton
-                        dateKey={displayedDateKey}
-                        tasks={tasks}
-                        overdueTasks={overdueTasks}
-                      />
-                    </div>
-                  </div>
-
+              <div className="w-full px-4 pb-24 pt-3 sm:px-5">
                   {/* Stream Content Area */}
                   <div className="w-full flex-1 pt-1">
-                    {/* Pinned Items Section (سنجاق شده) */}
+                    {/* Pinned Items Section (سنجاق شده) — always topmost */}
                     {pinnedTasks.length > 0 && (
                       <PinnedSection
                         pinnedTasks={pinnedTasks}
@@ -888,9 +858,6 @@ export function App() {
                       tasks={tasks}
                       notes={[]}
                       events={events}
-                      overdueTasks={overdueTasks}
-                      futureTasks={futureTasks}
-                      futureEvents={futureEvents}
                       tagsMap={tagsMap}
                       onStatusChanged={loadDayData}
                       onMigrateTask={handleMigrateTask}
@@ -909,27 +876,8 @@ export function App() {
                       dailyTaskGoal={dailyTaskGoal}
                       enableDaySections={enableDaySections}
                       goalPillRef={goalPillRef}
-                      hideOverdue={isWideDayLayout}
                     />
                   </div>
-                </div>
-
-                {/* Overdue column (desktop only) */}
-                {isWideDayLayout && (
-                  <aside className="w-full min-w-0">
-                    <ResurfacingSection
-                      overdueTasks={overdueTasks}
-                      futureTasks={[]}
-                      futureEvents={[]}
-                      tagsMap={tagsMap}
-                      selectedDateKey={displayedDateKey}
-                      onMigrateToCurrentDate={(id) => handleMigrateTask(id, displayedDateKey)}
-                      onStatusChanged={loadDayData}
-                      variant="overdue"
-                      overdueTitle="عقب‌افتاده"
-                    />
-                  </aside>
-                )}
               </div>
             </div>
                 }
@@ -974,8 +922,14 @@ export function App() {
         onForward={goForward}
         onOpenAdd={() => {
           setQuickCaptureInitialTab('task');
-          if (activeTab === 'day') setInlineAddSection('anytime');
+          if (activeTab === 'day' && taskRange === 'today') setInlineAddSection('anytime');
           else setQuickCaptureOpen(true);
+        }}
+        onOpenAddForDate={(dateKey) => {
+          setSelectedDateKey(dateKey);
+          setQuickCaptureInitialTab('task');
+          setQuickCaptureRecurrence(null);
+          setQuickCaptureOpen(true);
         }}
         onOpenNote={() => {
           window.dispatchEvent(new Event('box:new-note'));
@@ -987,6 +941,17 @@ export function App() {
         }}
         onOpenAuth={() => setAuthModalOpen(true)}
         onOpenTask={handleOpenRecentTask}
+        selectedDateKey={selectedDateKey}
+        onSelectDate={(dateKey) => {
+          setSelectedDateKey(dateKey);
+        }}
+        onOpenAllTasks={() => {
+          handleTaskRangeChange('all');
+          setActiveTab('day');
+        }}
+        onOpenFullCalendar={() => setActiveTab('calendar')}
+        onDataChanged={loadDayData}
+        dataVersion={dayDataVersion}
       >
         <Suspense fallback={null}>{contentPane}</Suspense>
       </AppShell>
@@ -994,14 +959,20 @@ export function App() {
       {/* Floating dynamic toast notification */}
       <ToastContainer />
 
-      {/* The assistant lives in the corner of every screen. */}
-      <AssistantDock />
+      {/* Floating assistant mascot at the bottom corner of the main container beside the sidebar */}
+      <AssistantDock hidden={settingsOpen} />
 
       {/* A running focus session follows the user into every other section. */}
-      <FocusMiniBar hidden={activeTab === 'focus'} onOpen={() => setActiveTab('focus')} />
+      <FocusMiniBar hidden={activeTab === 'focus'} onOpen={openFocusView} />
 
       {/* Starts sessions requested from task cards and jumps to the focus view. */}
-      <FocusTaskListener onNavigate={() => setActiveTab('focus')} />
+      <FocusTaskListener onNavigate={openFocusView} />
+
+      {/* Windows taskbar thumbnail controls and the small focus clock. */}
+      <FocusDesktopListener
+        onNavigate={openFocusView}
+        onOpenSoundPicker={openFocusSoundPicker}
+      />
 
       <GlobalNoteEditor />
 
@@ -1044,11 +1015,13 @@ export function App() {
           setQuickCaptureOpen(false);
           setDefaultBoxForAdd(null);
           setQuickCaptureTimeOfDay(undefined);
+          setQuickCaptureRecurrence(null);
         }}
         onOpen={() => setQuickCaptureOpen(true)}
         defaultBoxId={defaultBoxForAdd}
         initialTimeOfDay={quickCaptureTimeOfDay}
         initialTab={quickCaptureInitialTab}
+        initialRecurrenceRule={quickCaptureRecurrence}
       />
 
       {/* Search Modal */}

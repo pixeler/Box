@@ -22,7 +22,7 @@ const ContextMenuSubTrigger = React.forwardRef<
   <ContextMenuPrimitive.SubTrigger
     ref={ref}
     className={cn(
-      'flex cursor-default select-none items-center rounded-md px-2 py-1.5 text-xs outline-none focus:bg-secondary data-[state=open]:bg-secondary text-foreground',
+      'flex cursor-pointer select-none items-center gap-2 rounded-[6px] px-2 py-1.5 text-[12.5px] outline-none transition-colors focus:bg-secondary data-[state=open]:bg-secondary text-foreground',
       inset && 'pr-8',
       className
     )}
@@ -37,15 +37,18 @@ ContextMenuSubTrigger.displayName = ContextMenuPrimitive.SubTrigger.displayName;
 const ContextMenuSubContent = React.forwardRef<
   React.ElementRef<typeof ContextMenuPrimitive.SubContent>,
   React.ComponentPropsWithoutRef<typeof ContextMenuPrimitive.SubContent>
->(({ className, ...props }, ref) => (
-  <ContextMenuPrimitive.SubContent
-    ref={ref}
-    className={cn(
-      'z-50 min-w-[8rem] overflow-hidden rounded-lg border border-border/70 bg-popover p-1 text-[12.5px] text-popover-foreground shadow-2xl duration-150 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 font-sans',
-      className
-    )}
-    {...props}
-  />
+>(({ className, sideOffset = 6, ...props }, ref) => (
+  <ContextMenuPrimitive.Portal>
+    <ContextMenuPrimitive.SubContent
+      ref={ref}
+      sideOffset={sideOffset}
+      className={cn(
+        'z-50 min-w-[9.5rem] overflow-hidden rounded-[10px] border border-border/80 bg-popover p-1 text-[12.5px] text-popover-foreground shadow-2xl font-sans',
+        className
+      )}
+      {...props}
+    />
+  </ContextMenuPrimitive.Portal>
 ));
 ContextMenuSubContent.displayName = ContextMenuPrimitive.SubContent.displayName;
 
@@ -59,7 +62,7 @@ const ContextMenuContent = React.forwardRef<
     <ContextMenuPrimitive.Content
       ref={ref}
       className={cn(
-        'z-50 min-w-[8rem] overflow-hidden rounded-lg border border-border/70 bg-popover p-1 text-[12.5px] text-popover-foreground shadow-2xl duration-150 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 font-sans',
+        'z-50 min-w-[9.5rem] overflow-hidden rounded-[10px] border border-border/80 bg-popover p-1 text-[12.5px] text-popover-foreground shadow-2xl font-sans',
         className
       )}
       {...props}
@@ -78,7 +81,7 @@ const ContextMenuItem = React.forwardRef<
   <ContextMenuPrimitive.Item
     ref={ref}
     className={cn(
-      'relative flex cursor-pointer select-none items-center gap-2 rounded-lg px-2.5 py-1.5 text-[12.5px] outline-none transition-colors focus:bg-secondary hover:bg-secondary data-[disabled]:pointer-events-none data-[disabled]:opacity-50 text-foreground',
+      'relative flex cursor-pointer select-none items-center gap-2 rounded-[6px] px-2 py-1.5 text-[12.5px] outline-none transition-colors focus:bg-secondary hover:bg-secondary data-[disabled]:pointer-events-none data-[disabled]:opacity-50 text-foreground',
       variant === 'destructive' &&
         'text-destructive focus:bg-destructive/10 focus:text-destructive hover:bg-destructive/10 hover:text-destructive',
       inset && 'pr-8',

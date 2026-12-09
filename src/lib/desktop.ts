@@ -14,6 +14,21 @@ export interface McpToolDescriptor {
   inputSchema: Record<string, unknown>;
 }
 
+export type FocusHudTimerState = 'running' | 'paused' | 'idle' | 'completed';
+export type FocusCommand = 'toggle' | 'sound' | 'sound-picker' | 'open' | 'add-minute';
+
+/** The compact Windows taskbar timer, mirrored from the focus session. */
+export interface FocusHudState {
+  visible: boolean;
+  timerState: FocusHudTimerState;
+  remainingSeconds: number;
+  durationSeconds: number;
+  taskTitle: string;
+  soundLabel: string;
+  hasSound: boolean;
+  isSoundPlaying: boolean;
+}
+
 /** The local MCP server, present only inside the desktop shell. */
 export interface McpBridge {
   getStatus: () => Promise<McpStatus>;
@@ -37,6 +52,10 @@ export interface DesktopBridge {
   notify: (title: string, body: string) => void;
   /** Taskbar badge: a PNG data URL plus a label, or null to clear it. */
   setFocusBadge: (dataUrl: string | null, label?: string) => void;
+  /** Keep the small Windows focus clock beside the taskbar in sync. */
+  setFocusHud?: (state: FocusHudState) => void;
+  /** Pause/resume or sound actions from the Windows taskbar thumbnail toolbar. */
+  onFocusCommand?: (callback: (command: FocusCommand) => void) => () => void;
   /** Reload the desktop renderer window. */
   reload?: () => void;
   /** Toggle Chromium DevTools in the desktop window. */

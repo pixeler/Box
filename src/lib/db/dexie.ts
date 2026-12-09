@@ -1,5 +1,6 @@
 import Dexie, { type EntityTable } from 'dexie';
 import type { Entry, Task, EventItem, Note, Habit, Tag, Relation, Box, FocusSession, DocumentVersion } from '@/types/models';
+import { DEMO_DB_NAME, isDemoMode } from '@/lib/demoMode';
 
 export interface UserSettingRecord {
   key: string;
@@ -19,8 +20,8 @@ export class SecondBrainDatabase extends Dexie {
   focus_sessions!: EntityTable<FocusSession, 'id'>;
   document_versions!: EntityTable<DocumentVersion, 'id'>;
 
-  constructor() {
-    super('SecondBrainDB');
+  constructor(name: string = isDemoMode() ? DEMO_DB_NAME : 'SecondBrainDB') {
+    super(name);
     this.version(1).stores({
       entries: 'id, source, processed, created_at',
       tasks: 'id, entry_id, status, due_date, priority, migrated_from_id, created_at, updated_at, *tag_ids',

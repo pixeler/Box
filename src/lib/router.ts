@@ -6,7 +6,7 @@ import type { ActiveTab } from '@/components/navigation/BottomDock';
  * packaged window (`file://`) without registering a custom protocol, and it
  * gives back/forward, deep links and note URLs for free.
  */
-export type NotebookSection = 'tags';
+export type NotebookSection = 'tags' | 'boxes';
 
 export interface AppRoute {
   tab: ActiveTab;
@@ -19,7 +19,7 @@ export interface AppRoute {
   tagId?: string | null;
 }
 
-const TABS: ActiveTab[] = ['day', 'calendar', 'todo', 'focus', 'notebook'];
+const TABS: ActiveTab[] = ['day', 'upcoming', 'calendar', 'todo', 'focus', 'notebook', 'collections', 'saved'];
 
 const asTab = (value: string): ActiveTab =>
   (TABS as string[]).includes(value) ? (value as ActiveTab) : 'day';
@@ -30,7 +30,7 @@ const folderFromParam = (value: string | null): AppRoute['folderId'] => {
 };
 
 const sectionFromParam = (value: string | null): NotebookSection | null =>
-  value === 'tags' ? value : null;
+  value === 'tags' || value === 'boxes' ? value : null;
 
 export const parseHash = (hash: string): AppRoute => {
   const raw = hash.replace(/^#/, '').replace(/^\/+/, '');

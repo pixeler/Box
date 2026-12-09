@@ -2,6 +2,7 @@ import { getSupabase } from '../cloud';
 import { db } from '../db/dexie';
 import { toPersianDigits, formatJalaliKey, getJalaliDate, extractDateOnly } from '../jalali';
 import { markIdAsDeleted, markMultipleIdsAsDeleted, getDeletedIds } from '../storage';
+import { isDemoMode } from '../demoMode';
 import { runWhenIdle } from '../idle';
 import type { Task, Note, EventItem, Tag, Box } from '@/types/models';
 import {
@@ -51,6 +52,8 @@ class SyncManager {
     // Local-only builds have no backend: do not queue uploads, poll remote
     // changes or open a realtime channel that is guaranteed to fail.
     if (!CLOUD_SYNC_CONFIGURED) return;
+    // Demo content is for screenshots; it must never reach the cloud account.
+    if (isDemoMode()) return;
     this.isInitialized = true;
 
     // 1. Hook to database mutations across all tables
@@ -258,6 +261,12 @@ class SyncManager {
    */
   public async performSync(options?: { background?: boolean; silentIfUpToDate?: boolean }): Promise<boolean> {
     if (this.isSyncRunning) return false;
+
+    // The demo database is throwaway: uploading it would overwrite real data.
+    if (isDemoMode()) {
+      if (!options?.background) this.setState('idle', 'حالت دمو فعال است؛ همگام‌سازی انجام نمی‌شود');
+      return false;
+    }
 
     const supabase = await getSupabase();
     const { data: { user } } = await supabase.auth.getUser();

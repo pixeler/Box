@@ -50,6 +50,10 @@ screenshot.png
 # patches and headless-Chrome profiles used while debugging.
 # ---------------------------------------------------------------------------
 scratch/
+.freebuff-screens/
+review-shots/
+woday-reference-pack/
+.perch/
 
 # Packaged Windows output
 release/

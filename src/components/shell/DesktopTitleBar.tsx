@@ -9,6 +9,8 @@ import {
 } from '@remixicon/react';
 import { PanelRight } from 'lucide-react';
 import { desktop } from '@/lib/desktop';
+import { Tooltip } from '@/components/ui/tooltip';
+import { shortcutLabel } from '@/lib/platform';
 
 interface DesktopTitleBarProps {
   canGoBack: boolean;
@@ -64,78 +66,88 @@ export const DesktopTitleBar: React.FC<DesktopTitleBarProps> = ({
   return (
     <div
       dir="rtl"
-      className="desktop-titlebar fixed inset-x-0 top-0 z-30 flex h-10 select-none items-center border-b border-sidebar-border bg-sidebar text-sidebar-foreground"
+      className="app-desktop-titlebar desktop-titlebar fixed inset-x-0 top-0 z-30 flex h-10 select-none items-center border-b border-sidebar-border bg-sidebar text-sidebar-foreground"
       onDoubleClick={() => bridge.toggleMaximize()}
     >
       {/* The band is exactly as wide as the sidebar, so its inner border lands
           on the sidebar's edge and everything after it starts at the content. */}
       <div
-        className="flex h-full shrink-0 items-center border-e border-sidebar-border"
+        className="app-desktop-titlebar-band flex h-full shrink-0 items-center border-e border-sidebar-border"
         style={{ width: Math.max(sidebarWidth, HEADER_CONTROLS_WIDTH) }}
       >
       {/* Windows controls keep their native order on the physical right edge. */}
       <div dir="ltr" className="flex h-full shrink-0 items-center">
-        <button
-          type="button"
-          className={controlClass}
-          onClick={() => bridge.minimize()}
-          title="کوچک کردن"
-          aria-label="کوچک کردن پنجره"
-        >
-          <RiSubtractLine className="size-5" />
-        </button>
-        <button
-          type="button"
-          className={controlClass}
-          onClick={() => bridge.toggleMaximize()}
-          title={isMaximized ? 'بازگرداندن' : 'بزرگ کردن'}
-          aria-label={isMaximized ? 'بازگرداندن پنجره' : 'بزرگ کردن پنجره'}
-        >
-          {isMaximized ? <RiFileCopyLine className="size-[17px]" /> : <RiCheckboxBlankLine className="size-4" />}
-        </button>
-        <button
-          type="button"
-          className={`${controlClass} hover:bg-rose-600 hover:text-white`}
-          onClick={() => bridge.close()}
-          title="بستن"
-          aria-label="بستن پنجره"
-        >
-          <RiCloseLine className="size-5" />
-        </button>
+        <Tooltip content="کوچک کردن" side="bottom">
+          <button
+            type="button"
+            className={controlClass}
+            onClick={() => bridge.minimize()}
+            aria-label="کوچک کردن پنجره"
+          >
+            <RiSubtractLine className="size-5" />
+          </button>
+        </Tooltip>
+        <Tooltip content={isMaximized ? 'بازگرداندن' : 'بزرگ کردن'} side="bottom">
+          <button
+            type="button"
+            className={controlClass}
+            onClick={() => bridge.toggleMaximize()}
+            aria-label={isMaximized ? 'بازگرداندن پنجره' : 'بزرگ کردن پنجره'}
+          >
+            {isMaximized ? <RiFileCopyLine className="size-[17px]" /> : <RiCheckboxBlankLine className="size-4" />}
+          </button>
+        </Tooltip>
+        <Tooltip content="بستن" side="bottom">
+          <button
+            type="button"
+            className={`${controlClass} hover:bg-rose-600 hover:text-white`}
+            onClick={() => bridge.close()}
+            aria-label="بستن پنجره"
+          >
+            <RiCloseLine className="size-5" />
+          </button>
+        </Tooltip>
       </div>
 
-      <button
-        type="button"
-        onClick={onToggleSidebar}
-        title={sidebarCollapsed ? 'باز کردن سایدبار' : 'بستن سایدبار'}
-        aria-label={sidebarCollapsed ? 'باز کردن سایدبار' : 'بستن سایدبار'}
-        aria-expanded={!sidebarCollapsed}
-        className={iconClass}
+      <Tooltip
+        content={sidebarCollapsed ? 'باز کردن سایدبار' : 'بستن سایدبار'}
+        shortcut={shortcutLabel('B')}
+        side="bottom"
       >
-        <PanelRight className="size-[17px]" />
-      </button>
+        <button
+          type="button"
+          onClick={onToggleSidebar}
+          aria-label={sidebarCollapsed ? 'باز کردن سایدبار' : 'بستن سایدبار'}
+          aria-expanded={!sidebarCollapsed}
+          className={iconClass}
+        >
+          <PanelRight className="size-[17px]" />
+        </button>
+      </Tooltip>
       </div>
 
-      <button
-        type="button"
-        onClick={onBack}
-        disabled={!canGoBack}
-        title="بازگشت"
-        aria-label="بازگشت"
-        className={iconClass}
-      >
-        <RiArrowRightSLine className="size-[18px]" />
-      </button>
-      <button
-        type="button"
-        onClick={onForward}
-        disabled={!canGoForward}
-        title="جلو"
-        aria-label="جلو"
-        className={iconClass}
-      >
-        <RiArrowLeftSLine className="size-[18px]" />
-      </button>
+      <Tooltip content="بازگشت" side="bottom" disabled={!canGoBack}>
+        <button
+          type="button"
+          onClick={onBack}
+          disabled={!canGoBack}
+          aria-label="بازگشت"
+          className={iconClass}
+        >
+          <RiArrowRightSLine className="size-[18px]" />
+        </button>
+      </Tooltip>
+      <Tooltip content="جلو" side="bottom" disabled={!canGoForward}>
+        <button
+          type="button"
+          onClick={onForward}
+          disabled={!canGoForward}
+          aria-label="جلو"
+          className={iconClass}
+        >
+          <RiArrowLeftSLine className="size-[18px]" />
+        </button>
+      </Tooltip>
 
       <div
         id="app-header-slot"

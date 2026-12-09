@@ -3,7 +3,6 @@ import type { Task, EventItem, Note, Tag, TimeOfDay } from '@/types/models';
 import { TaskItemRow } from './TaskItemRow';
 import { NoteItemRow } from './NoteItemRow';
 import { EventItemRow } from './EventItemRow';
-import { ResurfacingSection } from './ResurfacingSection';
 import { setupDragCardGhost } from '@/lib/drag';
 import { CardDropPreview } from './CardDropPreview';
 import { toPersianDigits, getTodayJalaliKey } from '@/lib/jalali';
@@ -25,9 +24,6 @@ interface DayStreamProps {
   tasks: Task[];
   notes: Note[];
   events: EventItem[];
-  overdueTasks: Task[];
-  futureTasks: Task[];
-  futureEvents: EventItem[];
   tagsMap: Record<string, Tag>;
   onStatusChanged: () => void;
   onMigrateTask: (taskId: string, targetDate?: string) => void;
@@ -43,8 +39,6 @@ interface DayStreamProps {
   dailyTaskGoal?: number;
   enableDaySections?: boolean;
   goalPillRef?: React.Ref<HTMLElement>;
-  /** Set on desktop, where overdue items render in their own column. */
-  hideOverdue?: boolean;
 }
 
 function getPriorityScore(item: UnifiedStreamItem): number {
@@ -159,9 +153,6 @@ export const DayStream: React.FC<DayStreamProps> = React.memo(({
   tasks,
   notes,
   events,
-  overdueTasks,
-  futureTasks,
-  futureEvents,
   tagsMap,
   onStatusChanged,
   onMigrateTask,
@@ -175,7 +166,6 @@ export const DayStream: React.FC<DayStreamProps> = React.memo(({
   dailyTaskGoal: _dailyTaskGoal = 5,
   enableDaySections = false,
   goalPillRef: _goalPillRef,
-  hideOverdue = false,
 }) => {
   const [filterType] = useState<'all' | 'task' | 'note' | 'event'>('all');
   const [sortBy] = useState<'priority' | 'created' | 'alpha'>('priority');
@@ -320,92 +310,94 @@ export const DayStream: React.FC<DayStreamProps> = React.memo(({
   const targetSlotRef = useRef<number | null>(null);
   const justFinishedTouchDragRef = useRef<boolean>(false);
 
-  // External Touch Drag State (from overdue / future sections into today)
-  const [externalTouchDragInfo, setExternalTouchDragInfo] = useState<{
-    taskId: string;
-    task: Task;
-    source: 'overdue' | 'future';
-  } | null>(null);
-  const [externalTouchDeltaY, setExternalTouchDeltaY] = useState<number>(0);
-  const externalTouchHoldTimerRef = useRef<number | null>(null);
-  const externalTouchStartPosRef = useRef<{
-    x: number;
-    y: number;
-    task: Task;
-    source: 'overdue' | 'future';
-  } | null>(null);
-  const isExternalTouchDraggingRef = useRef<boolean>(false);
   const streamContainerRef = useRef<HTMLDivElement | null>(null);
 
-  // FLIP layout animation refs for smooth sliding when tasks are completed or reordered
+  // FLIP layout animation refs for smooth, interrupt-safe reordering
   const itemElementsRef = useRef<Map<string, HTMLDivElement>>(new Map());
   const prevPositionsRef = useRef<Map<string, number>>(new Map());
+  const prevDoneRef = useRef<Map<string, boolean>>(new Map());
+  const activeAnimationsRef = useRef<Animation[]>([]);
 
   useLayoutEffect(() => {
+    // Cancel any in-flight animations before measuring so rapid updates never snap
+    activeAnimationsRef.current.forEach((anim) => anim.cancel());
+    activeAnimationsRef.current = [];
+
     // Skip FLIP during HTML5 or touch drag-and-drop to avoid conflicts
-    if (draggedIndex !== null || touchDragIndex !== null || externalTouchDragInfo !== null) return;
+    if (draggedIndex !== null || touchDragIndex !== null) return;
+
+    const container = streamContainerRef.current;
+    const containerTop = container ? container.getBoundingClientRect().top : 0;
+    const reducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     const prevPositions = prevPositionsRef.current;
+    const prevDone = prevDoneRef.current;
     const currentPositions = new Map<string, number>();
+    const currentDone = new Map<string, boolean>();
 
-    // 1. Measure all current items' top positions (using scrollY to be scroll-independent)
+    const itemDoneById = new Map<string, boolean>();
+    streamItems.forEach((item) => {
+      itemDoneById.set(item.id, isItemDone(item));
+    });
+
+    // 1. Measure positions relative to streamContainer (immune to scroll offset)
     itemElementsRef.current.forEach((el, id) => {
-      if (el) {
-        currentPositions.set(id, el.getBoundingClientRect().top + window.scrollY);
-      }
+      if (!el) return;
+      currentPositions.set(id, el.getBoundingClientRect().top - containerTop);
+      currentDone.set(id, itemDoneById.get(id) ?? false);
     });
 
-    // 2. Compute vertical delta for elements that shifted
-    const animatedElements: { el: HTMLDivElement; deltaY: number }[] = [];
+    if (!reducedMotion) {
+      const nextAnimations: Animation[] = [];
 
-    currentPositions.forEach((newTop, id) => {
-      const prevTop = prevPositions.get(id);
-      const el = itemElementsRef.current.get(id);
+      currentPositions.forEach((newTop, id) => {
+        const el = itemElementsRef.current.get(id);
+        if (!el) return;
 
-      if (prevTop !== undefined && el) {
-        const deltaY = prevTop - newTop;
-        if (Math.abs(deltaY) > 2) {
-          // Invert: position element back at previous location without animation
-          el.style.transform = `translate3d(0, ${deltaY}px, 0)`;
-          el.style.transition = 'none';
+        const prevTop = prevPositions.get(id);
+        const wasDone = prevDone.get(id);
+        const nowDone = currentDone.get(id) ?? false;
 
-          // If task is sliding downwards (deltaY < 0), elevate z-index so it glides smoothly on top of other cards
-          if (deltaY < 0) {
-            el.style.zIndex = '20';
-          }
-          animatedElements.push({ el, deltaY });
+        // If a task just flipped done <-> open, let it settle quietly in its new spot
+        // instead of flying across the whole list on top of other cards.
+        if (wasDone !== undefined && wasDone !== nowDone) {
+          const anim = el.animate(
+            [
+              { opacity: 0.2, transform: 'scale(0.985)' },
+              { opacity: 1, transform: 'scale(1)' },
+            ],
+            { duration: 220, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' }
+          );
+          nextAnimations.push(anim);
+          return;
         }
-      }
-    });
 
-    // Save current positions for subsequent renders
+        if (prevTop !== undefined) {
+          const deltaY = prevTop - newTop;
+          if (Math.abs(deltaY) > 1 && Math.abs(deltaY) < 420) {
+            const anim = el.animate(
+              [
+                { transform: `translate3d(0, ${deltaY}px, 0)` },
+                { transform: 'translate3d(0, 0, 0)' },
+              ],
+              { duration: 240, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' }
+            );
+            nextAnimations.push(anim);
+          }
+        }
+      });
+
+      activeAnimationsRef.current = nextAnimations;
+    }
+
     prevPositionsRef.current = currentPositions;
-
-    if (animatedElements.length === 0) return;
-
-    // Force DOM reflow to apply the inverted transforms
-    // eslint-disable-next-line @typescript-eslint/no-unused-expressions
-    document.body.offsetHeight;
-
-    // 3. Play: animate back to zero (translate3d(0, 0, 0)) with smooth fluid cubic-bezier
-    const rafId = requestAnimationFrame(() => {
-      animatedElements.forEach(({ el }) => {
-        el.style.transition = 'transform 500ms cubic-bezier(0.2, 0.9, 0.3, 1)';
-        el.style.transform = 'translate3d(0, 0, 0)';
-      });
-    });
-
-    const cleanupTimer = setTimeout(() => {
-      animatedElements.forEach(({ el }) => {
-        el.style.transition = '';
-        el.style.transform = '';
-        el.style.zIndex = '';
-      });
-    }, 520);
+    prevDoneRef.current = currentDone;
 
     return () => {
-      cancelAnimationFrame(rafId);
-      clearTimeout(cleanupTimer);
+      activeAnimationsRef.current.forEach((anim) => anim.cancel());
+      activeAnimationsRef.current = [];
     };
   }, [streamItems, draggedIndex, touchDragIndex]);
 
@@ -566,161 +558,6 @@ export const DayStream: React.FC<DayStreamProps> = React.memo(({
     }
   };
 
-  // Touch drag from external sections (overdue / future) into Today
-  const handleExternalTouchStart = (
-    e: React.TouchEvent,
-    task: Task,
-    source: 'overdue' | 'future'
-  ) => {
-    if (e.touches.length > 1) return;
-
-    // Ignore taps on interactive elements like checkboxes or buttons
-    const target = e.target as HTMLElement | null;
-    if (target && target.closest('button, input, textarea, a, [role="button"], .no-drag')) {
-      return;
-    }
-
-    const touch = e.touches[0];
-    externalTouchStartPosRef.current = { x: touch.clientX, y: touch.clientY, task, source };
-
-    if (externalTouchHoldTimerRef.current) {
-      window.clearTimeout(externalTouchHoldTimerRef.current);
-    }
-
-    // 300ms hold delay for external cards
-    externalTouchHoldTimerRef.current = window.setTimeout(() => {
-      isExternalTouchDraggingRef.current = true;
-      setExternalTouchDragInfo({ taskId: task.id, task, source });
-      setExternalTouchDeltaY(0);
-
-      triggerHaptic('medium');
-      if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-        try {
-          navigator.vibrate(35);
-        } catch {}
-      }
-
-      const onWindowTouchMove = (we: TouchEvent) => {
-        if (!isExternalTouchDraggingRef.current) return;
-        if (we.cancelable) we.preventDefault();
-
-        const t = we.touches[0];
-        if (!t || !externalTouchStartPosRef.current) return;
-
-        const dy = t.clientY - externalTouchStartPosRef.current.y;
-        setExternalTouchDeltaY(dy);
-
-        const touchY = t.clientY;
-        const edgeThreshold = 65;
-        if (touchY < edgeThreshold) {
-          window.scrollBy({ top: -7, behavior: 'auto' });
-        } else if (window.innerHeight - touchY < edgeThreshold) {
-          window.scrollBy({ top: 7, behavior: 'auto' });
-        }
-
-        // Check if dragged over or into today's stream
-        let newSlot: number | null = null;
-        const container = streamContainerRef.current;
-        if (container) {
-          const rect = container.getBoundingClientRect();
-          if (touchY <= rect.bottom + 35) {
-            if (streamItems.length === 0) {
-              newSlot = 0;
-              setIsDragOverEmpty(true);
-            } else {
-              setIsDragOverEmpty(false);
-              newSlot = streamItems.length;
-              for (let i = 0; i < streamItems.length; i++) {
-                const it = streamItems[i];
-                const el = itemElementsRef.current.get(it.id);
-                if (el) {
-                  const elRect = el.getBoundingClientRect();
-                  const midY = elRect.top + elRect.height / 2;
-                  if (touchY < midY) {
-                    newSlot = i;
-                    break;
-                  }
-                }
-              }
-            }
-          } else {
-            setIsDragOverEmpty(false);
-          }
-        }
-
-        setDropSlotIndex(newSlot);
-        targetSlotRef.current = newSlot;
-      };
-
-      const onWindowTouchEnd = () => {
-        window.removeEventListener('touchmove', onWindowTouchMove);
-        window.removeEventListener('touchend', onWindowTouchEnd);
-        window.removeEventListener('touchcancel', onWindowTouchEnd);
-
-        if (isExternalTouchDraggingRef.current) {
-          justFinishedTouchDragRef.current = true;
-          setTimeout(() => {
-            justFinishedTouchDragRef.current = false;
-          }, 350);
-
-          const startInfo = externalTouchStartPosRef.current;
-          const targetSlot = targetSlotRef.current;
-
-          // If dragged into today's stream area
-          if (startInfo && (targetSlot !== null || isDragOverEmpty)) {
-            onMigrateTask(startInfo.task.id, selectedDateKey);
-            triggerHaptic('heavy');
-          }
-        }
-
-        isExternalTouchDraggingRef.current = false;
-        setExternalTouchDragInfo(null);
-        setExternalTouchDeltaY(0);
-        setDropSlotIndex(null);
-        setIsDragOverEmpty(false);
-        targetSlotRef.current = null;
-        externalTouchStartPosRef.current = null;
-      };
-
-      window.addEventListener('touchmove', onWindowTouchMove, { passive: false });
-      window.addEventListener('touchend', onWindowTouchEnd, { once: true });
-      window.addEventListener('touchcancel', onWindowTouchEnd, { once: true });
-    }, 300);
-  };
-
-  const handleExternalTouchMove = (e: React.TouchEvent) => {
-    if (externalTouchHoldTimerRef.current && !isExternalTouchDraggingRef.current) {
-      const start = externalTouchStartPosRef.current;
-      if (start) {
-        const touch = e.touches[0];
-        const dist = Math.hypot(touch.clientX - start.x, touch.clientY - start.y);
-        if (dist > 8) {
-          window.clearTimeout(externalTouchHoldTimerRef.current);
-          externalTouchHoldTimerRef.current = null;
-        }
-      }
-    }
-  };
-
-  const handleExternalTouchEnd = () => {
-    if (externalTouchHoldTimerRef.current && !isExternalTouchDraggingRef.current) {
-      window.clearTimeout(externalTouchHoldTimerRef.current);
-      externalTouchHoldTimerRef.current = null;
-      externalTouchStartPosRef.current = null;
-    }
-  };
-
-  useEffect(() => {
-    return () => {
-      if (touchHoldTimerRef.current) {
-        window.clearTimeout(touchHoldTimerRef.current);
-      }
-      if (externalTouchHoldTimerRef.current) {
-        window.clearTimeout(externalTouchHoldTimerRef.current);
-      }
-    };
-  }, []);
-
   const handleDragStart = (e: React.DragEvent<any>, index: number) => {
     e.dataTransfer.effectAllowed = 'move';
     e.dataTransfer.setData('text/plain', String(index));
@@ -846,7 +683,9 @@ export const DayStream: React.FC<DayStreamProps> = React.memo(({
     </button>
   );
 
-  /** The quiet empty day card, shared by the flat and time-sectioned views. */
+  /* An empty day is just empty: the drop area only draws itself once a card is
+     actually dragged over it, so no second, inert box sits under the day's
+     one-line summary. The area keeps its height so it stays a drop target. */
   const renderEmptyDayState = () => (
     <div
       onDragEnter={(e) => {
@@ -875,7 +714,7 @@ export const DayStream: React.FC<DayStreamProps> = React.memo(({
       className={`my-2 flex w-auto select-none flex-col items-center justify-center rounded-xl border border-dashed py-8 text-center transition-colors duration-200 ${
         isDragOverEmpty
           ? 'border-border bg-foreground/[0.03]'
-          : 'border-border/60 bg-transparent'
+          : 'border-transparent bg-transparent'
       }`}
     >
       {isDragOverEmpty ? (
@@ -885,31 +724,13 @@ export const DayStream: React.FC<DayStreamProps> = React.memo(({
             : 'اینجا رها کن تا کار برای این روز برنامه‌ریزی بشه'}
         </p>
       ) : (
-        <div className="flex flex-col items-center gap-1.5">
-          <p className="text-[13px] font-medium text-foreground">
-            {isToday ? 'امروز خالی است' : 'برای این روز کاری ثبت نشده'}
-          </p>
-          <p className="text-[12px] leading-6 text-subtle">
-            <button
-              type="button"
-              onClick={() => openComposer('anytime')}
-              className="font-medium text-muted-foreground underline decoration-border underline-offset-4 transition-colors hover:text-foreground hover:decoration-foreground"
-            >
-              یک کار اضافه کن
-            </button>
-            <span>
-              {isToday
-                ? ' یا کارهای عقب‌افتاده را روی امروز بکش.'
-                : ' یا کارهای دیگر را روی این روز بکش.'}
-            </span>
-          </p>
-        </div>
+        <span aria-hidden="true" className="h-14" />
       )}
     </div>
   );
 
   return (
-    <div className="w-full flex-1 flex flex-col justify-between">
+    <div data-day-drop-target className="w-full flex-1 flex flex-col justify-between">
       <div>
         {/* Local data resolves in a few milliseconds, so there is no loading
             skeleton: we render nothing for that instant instead of flashing
@@ -930,8 +751,7 @@ export const DayStream: React.FC<DayStreamProps> = React.memo(({
                 (sec.key === 'anytime' && !hasAnyItems) ||
                 (sectionOverrides[sec.key] ?? secItems.length > 0);
               const activeDragIndex = draggedIndex !== null ? draggedIndex : touchDragIndex;
-              const isExternalDragging = externalTouchDragInfo !== null;
-              const isDraggingActive = activeDragIndex !== null || isExternalDragging;
+              const isDraggingActive = activeDragIndex !== null;
               const isSectionDragOver = isDraggingActive && dragOverSection === sec.key;
 
               return (
@@ -1082,8 +902,7 @@ export const DayStream: React.FC<DayStreamProps> = React.memo(({
 
                               {/* پیش‌نمایش خاکستری کارت پس از این ردیف در صورتی که اسلات هدف باشد */}
                               {dropSlotIndex === idx + 1 &&
-                                (isExternalDragging ||
-                                  activeDragIndex === null ||
+                                (activeDragIndex === null ||
                                   (activeDragIndex !== idx && activeDragIndex !== idx + 1)) && (
                                   <CardDropPreview />
                                 )}
@@ -1126,13 +945,17 @@ export const DayStream: React.FC<DayStreamProps> = React.memo(({
           >
             {(() => {
               const activeDragIndex = draggedIndex !== null ? draggedIndex : touchDragIndex;
-              const isExternalDragging = externalTouchDragInfo !== null;
               return (
                 <>
+                  {/* Add task button / inline composer sits at the top of Today's tasks */}
+                  {inlineAddSection
+                    ? renderInlineComposer(inlineAddSection)
+                    : renderAddRow('anytime')}
+
                   {/* نمایش اسلات در ابتدای لیست اگر اسلات ۰ انتخاب شده باشد */}
                   {hasAnyItems &&
                     dropSlotIndex === 0 &&
-                    (activeDragIndex === null || activeDragIndex > 0 || isExternalDragging) && (
+                    (activeDragIndex === null || activeDragIndex > 0) && (
                       <CardDropPreview />
                     )}
 
@@ -1227,8 +1050,7 @@ export const DayStream: React.FC<DayStreamProps> = React.memo(({
 
                         {/* پیش‌نمایش خاکستری کارت پس از این ردیف در صورتی که اسلات هدف باشد */}
                         {dropSlotIndex === idx + 1 &&
-                          (isExternalDragging ||
-                            activeDragIndex === null ||
+                          (activeDragIndex === null ||
                             (activeDragIndex !== idx && activeDragIndex !== idx + 1)) && (
                             <CardDropPreview />
                           )}
@@ -1239,36 +1061,11 @@ export const DayStream: React.FC<DayStreamProps> = React.memo(({
               );
             })()}
 
-            {/* Inline composer for the flat stream lands here. */}
-            {hasAnyItems &&
-              (inlineAddSection
-                ? renderInlineComposer(inlineAddSection)
-                : renderAddRow('anytime'))}
-
-            {/* Empty day: the composer replaces the card while typing. */}
-            {!hasAnyItems && inlineAddSection && renderInlineComposer(inlineAddSection)}
+            {/* Empty day drop area when there are no items and composer is closed */}
             {!hasAnyItems && !inlineAddSection && renderEmptyDayState()}
           </div>
         )}
 
-        {/* Resurfacing sections: smoothly placed under today's tasks */}
-        <div className="w-full mt-6">
-          <ResurfacingSection
-            overdueTasks={overdueTasks}
-            futureTasks={futureTasks}
-            futureEvents={futureEvents}
-            tagsMap={tagsMap}
-            selectedDateKey={selectedDateKey}
-            onMigrateToCurrentDate={(id) => onMigrateTask(id, selectedDateKey)}
-            onStatusChanged={onStatusChanged}
-            variant={hideOverdue ? 'future' : 'all'}
-            onExternalTouchStart={handleExternalTouchStart}
-            onExternalTouchMove={handleExternalTouchMove}
-            onExternalTouchEnd={handleExternalTouchEnd}
-            externalDraggingTaskId={externalTouchDragInfo?.taskId ?? null}
-            externalTouchDeltaY={externalTouchDeltaY}
-          />
-        </div>
       </div>
     </div>
   );

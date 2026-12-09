@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { createPortal } from 'react-dom';
-import type { Task, Tag, TimeOfDay } from '@/types/models';
-import { taskRepo, tagRepo } from '@/repositories';
+import type { EventItem, Task, Tag, TimeOfDay } from '@/types/models';
+import { eventRepo, taskRepo, tagRepo } from '@/repositories';
 import {
+  addJalaliDays,
   parseJalaliKey,
   formatJalaliKey,
   getTodayJalaliKey,
@@ -14,7 +14,6 @@ import {
   extractDateOnly,
   getJalaliDate,
   formatJalaliDisplay,
-  formatTaskDateDisplay,
 } from '@/lib/jalali';
 import { isTaskOccurringOnDate } from '@/lib/recurrence';
 import { getHolidaysForDate } from '@/lib/holidays';
@@ -29,20 +28,17 @@ import { CalendarHeader } from './CalendarHeader';
 import { CalendarAddRow } from './CalendarAddRow';
 import { CalendarMonthView } from './CalendarMonthView';
 import { CalendarYearView } from './CalendarYearView';
+import { CalendarThreeDayView } from './CalendarThreeDayView';
 import type { CalendarViewMode } from './calendarUtils';
 import {
   formatWeekRange,
   getTaskSection,
   getWeekOfMonthLabel,
-  priorityDotClass,
   sortTasksForAgenda,
 } from './calendarUtils';
 import {
   RiArrowLeftSLine,
   RiCheckLine,
-  RiCloseLine,
-  RiHistoryLine,
-  RiSunLine,
   RiTimeLine,
 } from '@remixicon/react';
 
@@ -122,81 +118,6 @@ const SelectedDayViewportFill: React.FC<{
 const weekAddRevealClass =
   'pointer-events-none opacity-0 transition-opacity duration-150 group-hover/cell:pointer-events-auto group-hover/cell:opacity-100 group-focus-within/cell:pointer-events-auto group-focus-within/cell:opacity-100';
 
-interface OverdueTaskRowProps {
-  task: Task;
-  todayKey: string;
-  draggable: boolean;
-  onOpen: () => void;
-  onMoveToToday: () => void;
-  onDragStart?: (e: React.DragEvent) => void;
-  onDragEnd?: () => void;
-}
-
-const OverdueTaskRow: React.FC<OverdueTaskRowProps> = ({
-  task,
-  todayKey,
-  draggable,
-  onOpen,
-  onMoveToToday,
-  onDragStart,
-  onDragEnd,
-}) => (
-  <div
-    draggable={draggable}
-    onDragStart={onDragStart}
-    onDragEnd={onDragEnd}
-    onClick={onOpen}
-    onKeyDown={(e) => {
-      if (e.target !== e.currentTarget) return;
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        onOpen();
-      }
-    }}
-    role="button"
-    tabIndex={0}
-    className={cn(
-      'group/overdue flex w-full select-none items-start gap-2 rounded-xl px-2 py-2 text-right outline-none transition-colors hover:bg-secondary/50 focus-visible:ring-2 focus-visible:ring-ring',
-      draggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
-    )}
-  >
-    <span
-      className={cn(
-        'mt-1.5 size-1.5 shrink-0 rounded-full',
-        priorityDotClass(task.priority)
-      )}
-    />
-
-    <span className="min-w-0 flex-1">
-      <span className="line-clamp-2 block text-[11.5px] font-medium leading-snug text-foreground">
-        {task.title}
-      </span>
-      <span className="mt-0.5 block text-[10px] leading-relaxed text-muted-foreground">
-        {formatTaskDateDisplay(
-          task.due_date,
-          todayKey,
-          true,
-          task.due_time,
-          task.duration_minutes
-        )}
-      </span>
-    </span>
-
-    <button
-      type="button"
-      onClick={(e) => {
-        e.stopPropagation();
-        onMoveToToday();
-      }}
-      aria-label="انتقال به امروز"
-      title="انتقال به امروز"
-      className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground/70 opacity-100 outline-none transition-opacity hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring sm:opacity-0 sm:group-hover/overdue:opacity-100 sm:focus-visible:opacity-100"
-    >
-      <RiSunLine className="size-3.5" />
-    </button>
-  </div>
-);
-
 export const CalendarView: React.FC<CalendarViewProps> = ({
   selectedDateKey,
   enableDaySections = false,
@@ -208,11 +129,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   chromeless = false,
   mode,
 }) => {
-  const [viewMode, setViewMode] = useState<CalendarViewMode>(mode ?? 'week');
+  const [viewMode, setViewMode] = useState<CalendarViewMode>(mode ?? '3day');
   const [currentDateKey, setCurrentDateKey] = useState<string>(
     () => selectedDateKey || getTodayJalaliKey()
   );
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [events, setEvents] = useState<EventItem[]>([]);
   const [tagsMap, setTagsMap] = useState<Record<string, Tag>>({});
   const [_isLoading, setIsLoading] = useState(false);
 
@@ -304,8 +226,13 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   const loadCalendarData = useCallback(async () => {
     setIsLoading(true);
     try {
-      const [allTasks, allTags] = await Promise.all([taskRepo.list(), tagRepo.listAll()]);
+      const [allTasks, allEvents, allTags] = await Promise.all([
+        taskRepo.list(),
+        eventRepo.list(),
+        tagRepo.listAll(),
+      ]);
       setTasks(allTasks);
+      setEvents(allEvents);
       const nextTagsMap: Record<string, Tag> = {};
       allTags.forEach((tag) => {
         nextTagsMap[tag.id] = tag;
@@ -481,31 +408,6 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     [weekDays, getTasksForDate]
   );
 
-  const overdueTasks = useMemo(() => {
-    const todayDate = extractDateOnly(todayKey);
-    return tasks
-      .filter((task) => {
-        if (task.status !== 'open') return false;
-        const due = extractDateOnly(task.due_date);
-        if (!due || due >= todayDate) return false;
-        if (
-          task.recurrence_rule &&
-          task.recurrence_rule !== 'none' &&
-          isTaskOccurringOnDate(task, todayDate)
-        ) {
-          return false;
-        }
-        return true;
-      })
-      .sort((a, b) => {
-        const dateDiff = extractDateOnly(a.due_date).localeCompare(
-          extractDateOnly(b.due_date)
-        );
-        if (dateDiff !== 0) return dateDiff;
-        return (b.priority || 0) - (a.priority || 0);
-      });
-  }, [tasks, todayKey]);
-
   const monthTaskCount = useMemo(() => {
     const monthLength = getJalaliMonthLength(parsedCurrent.jy, parsedCurrent.jm);
     let count = 0;
@@ -521,6 +423,13 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   }, [parsedCurrent.jy, parsedCurrent.jm, getTasksForDate]);
 
   const isOnToday = useMemo(() => {
+    if (viewMode === '3day') {
+      return (
+        currentDateKey === todayKey ||
+        addJalaliDays(currentDateKey, 1) === todayKey ||
+        addJalaliDays(currentDateKey, 2) === todayKey
+      );
+    }
     if (viewMode === 'week') return weekContainsToday;
     if (viewMode === 'month') {
       return parsedCurrent.jy === todayParsed.jy && parsedCurrent.jm === todayParsed.jm;
@@ -551,6 +460,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   }, [isMobile, viewMode, enableDaySections, currentDateKey, weekContainsToday]);
 
   const headerTitle = useMemo(() => {
+    if (viewMode === '3day') {
+      const end = parseJalaliKey(addJalaliDays(currentDateKey, 2));
+      const m1 = PERSIAN_MONTH_NAMES[parsedCurrent.jm - 1];
+      const m2 = PERSIAN_MONTH_NAMES[end.jm - 1];
+      return parsedCurrent.jm === end.jm
+        ? `${toPersianDigits(parsedCurrent.jd)} تا ${toPersianDigits(end.jd)} ${m2}`
+        : `${toPersianDigits(parsedCurrent.jd)} ${m1} تا ${toPersianDigits(end.jd)} ${m2}`;
+    }
     if (viewMode === 'week') {
       return formatWeekRange(weekDays);
     }
@@ -560,9 +477,12 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       )}`;
     }
     return toPersianDigits(parsedCurrent.jy);
-  }, [viewMode, parsedCurrent, weekDays]);
+  }, [viewMode, currentDateKey, parsedCurrent, weekDays]);
 
   const headerSubtitle = useMemo(() => {
+    if (viewMode === '3day') {
+      return toPersianDigits(parsedCurrent.jy);
+    }
     if (viewMode === 'week') {
       return getWeekOfMonthLabel(weekDays);
     }
@@ -608,7 +528,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
   const handleNavigatePrev = useCallback(() => {
     animatePeriodShift('prev');
-    if (viewMode === 'week') {
+    if (viewMode === '3day') {
+      setCurrentDateKey(addJalaliDays(currentDateKey, -3));
+    } else if (viewMode === 'week') {
       const date = jalaliToDate(parsedCurrent.jy, parsedCurrent.jm, parsedCurrent.jd);
       date.setDate(date.getDate() - 7);
       setCurrentDateKey(formatJalaliKey(getJalaliDate(date)));
@@ -621,11 +543,13 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         formatJalaliKey({ jy: parsedCurrent.jy - 1, jm: parsedCurrent.jm, jd: 1 })
       );
     }
-  }, [viewMode, parsedCurrent, animatePeriodShift]);
+  }, [viewMode, currentDateKey, parsedCurrent, animatePeriodShift]);
 
   const handleNavigateNext = useCallback(() => {
     animatePeriodShift('next');
-    if (viewMode === 'week') {
+    if (viewMode === '3day') {
+      setCurrentDateKey(addJalaliDays(currentDateKey, 3));
+    } else if (viewMode === 'week') {
       const date = jalaliToDate(parsedCurrent.jy, parsedCurrent.jm, parsedCurrent.jd);
       date.setDate(date.getDate() + 7);
       setCurrentDateKey(formatJalaliKey(getJalaliDate(date)));
@@ -638,7 +562,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         formatJalaliKey({ jy: parsedCurrent.jy + 1, jm: parsedCurrent.jm, jd: 1 })
       );
     }
-  }, [viewMode, parsedCurrent, animatePeriodShift]);
+  }, [viewMode, currentDateKey, parsedCurrent, animatePeriodShift]);
 
   const handleToday = useCallback(() => {
     setCurrentDateKey(todayKey);
@@ -723,37 +647,6 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     onTaskChanged?.();
   }, [loadCalendarData, onTaskChanged]);
 
-  const moveOverdueToToday = useCallback(
-    async (taskId: string) => {
-      try {
-        await taskRepo.update(taskId, { due_date: todayKey });
-        await loadCalendarData();
-        onTaskChanged?.();
-        toast.show('کار به امروز منتقل شد');
-      } catch (error) {
-        console.error('Failed to move overdue task', error);
-        toast.show('خطا در انتقال کار');
-      }
-    },
-    [todayKey, loadCalendarData, onTaskChanged]
-  );
-
-  const renderOverdueRows = (draggable: boolean) =>
-    overdueTasks.map((task) => (
-      <OverdueTaskRow
-        key={task.id}
-        task={task}
-        todayKey={todayKey}
-        draggable={draggable}
-        onOpen={() => setEditingTask(task)}
-        onMoveToToday={() => moveOverdueToToday(task.id)}
-        onDragStart={
-          draggable ? (e) => handleTaskDragStart(e, task.id) : undefined
-        }
-        onDragEnd={draggable ? () => setDraggedTaskId(null) : undefined}
-      />
-    ));
-
   /* A week cell is too narrow for inline typing, so every add opens the popup
      composer for that cell's date and time-of-day section. */
 
@@ -796,26 +689,24 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         ref={periodAnimRef}
         className="min-h-0 flex-1 px-0 min-[1100px]:px-5 min-[1400px]:px-10"
       >
+        {viewMode === '3day' && (
+          <CalendarThreeDayView
+            startDateKey={currentDateKey}
+            tasks={tasks}
+            events={events}
+            tagsMap={tagsMap}
+            onSelectDate={openDay}
+            onStatusChanged={() => {
+              void loadCalendarData();
+              onTaskChanged?.();
+            }}
+          />
+        )}
+
         {viewMode === 'week' && (
           <div className="h-full min-h-0 w-full">
             {isMobile ? (
               <div className="h-full overflow-y-auto no-scrollbar pb-28 pt-2">
-              {overdueTasks.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setOverdueOpen(true)}
-                  className="mb-2 flex w-full items-center gap-2 rounded-2xl border border-border/50 bg-card/45 px-3 py-2 text-right outline-none transition-colors hover:bg-secondary/40 focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <RiHistoryLine className="size-4 shrink-0 text-muted-foreground" />
-                  <span className="min-w-0 flex-1 text-[11.5px] font-medium text-foreground">
-                    کارهای عقب‌افتاده
-                  </span>
-                  <span className="shrink-0 rounded-full bg-rose-500/10 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-rose-600 dark:text-rose-400">
-                    {toPersianDigits(overdueTasks.length)}
-                  </span>
-                  <RiArrowLeftSLine className="size-3.5 shrink-0 text-muted-foreground/60" />
-                </button>
-              )}
               {weekTasks.map(({ day, sortedTasks: dayTasks }) => {
                 const holidays = getHolidaysForDate(day.formattedDate);
                 const isToday = day.formattedDate === todayKey;
@@ -938,85 +829,14 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             </div>
             ) : (
             <div className="flex h-full min-h-0 flex-row">
-              {overdueOpen && (
-                <aside
-                  id="week-overdue-panel"
-                  aria-label="کارهای عقب‌افتاده"
-                  className="flex w-[264px] shrink-0 animate-in fade-in slide-in-from-right-2 flex-col border-e border-border/50 bg-card/45 duration-200"
-                >
-                  <div className="flex items-center gap-2 border-b border-border/50 px-3 py-2.5">
-                    <RiHistoryLine className="size-4 shrink-0 text-muted-foreground" />
-                    <div className="min-w-0 flex-1">
-                      <p className="text-[11.5px] font-semibold text-foreground">
-                        کارهای عقب‌افتاده
-                      </p>
-                      <p className="mt-0.5 text-[10px] text-muted-foreground">
-                        {overdueTasks.length > 0
-                          ? `${toPersianDigits(overdueTasks.length)} کار از قبل امروز`
-                          : 'چیزی عقب نیفتاده'}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setOverdueOpen(false)}
-                      aria-label="بستن کارهای عقب‌افتاده"
-                      className="flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none transition-colors hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      <RiCloseLine className="size-4" />
-                    </button>
-                  </div>
-
-                  <div className="min-h-0 flex-1 overflow-y-auto no-scrollbar p-1.5">
-                    {overdueTasks.length === 0 ? (
-                      <div className="flex h-full flex-col items-center justify-center gap-2 px-4 text-center">
-                        <span className="flex size-9 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-                          <RiCheckLine className="size-4" />
-                        </span>
-                        <p className="text-[11px] leading-relaxed text-muted-foreground">
-                          کاری از روزهای قبل باقی نمانده.
-                        </p>
-                      </div>
-                    ) : (
-                      <div className="flex flex-col gap-0.5">
-                        {renderOverdueRows(true)}
-                      </div>
-                    )}
-                  </div>
-
-                  {overdueTasks.length > 0 && (
-                    <p className="border-t border-border/50 px-3 py-2 text-[9.5px] leading-relaxed text-muted-foreground">
-                      هر کار را بکشید و روی روزی در تقویم رها کنید.
-                    </p>
-                  )}
-                </aside>
-              )}
-
               <div className="flex min-w-0 flex-1 flex-col">
               <div className="grid shrink-0 grid-cols-[3.5rem_repeat(7,minmax(0,1fr))] gap-px border-b border-border/40 bg-background">
-                <button
-                  type="button"
-                  onClick={() => setOverdueOpen((open) => !open)}
-                  aria-expanded={overdueOpen}
-                  aria-controls="week-overdue-panel"
-                  title="کارهای عقب‌افتاده"
+                <div
                   className={cn(
-                    'group flex flex-col items-center justify-center gap-1 px-1 text-muted-foreground outline-none transition-colors hover:bg-secondary/30 hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
-                    overdueOpen ? 'bg-secondary/40 text-foreground' : 'bg-background',
+                    'flex items-center justify-center bg-background',
                     firstDaySelected ? '' : cellRuleX
                   )}
-                >
-                  <span className="relative flex items-center justify-center">
-                    <RiHistoryLine className="size-[15px]" />
-                    {overdueTasks.length > 0 && (
-                      <span className="absolute -end-2.5 -top-1.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-rose-500 px-1 text-[8px] font-bold leading-none text-white">
-                        {toPersianDigits(overdueTasks.length)}
-                      </span>
-                    )}
-                  </span>
-                  <span className="text-[8.5px] font-medium leading-none">
-                    عقب‌افتاده
-                  </span>
-                </button>
+                />
 
                 {weekDays.map((day, dayIndex) => {
                   const holidays = getHolidaysForDate(day.formattedDate);
@@ -1466,64 +1286,6 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           />
         )}
       </div>
-
-      {isMobile &&
-        overdueOpen &&
-        createPortal(
-          <div className="fixed inset-0 z-[170] flex items-end justify-center" dir="rtl">
-            <button
-              type="button"
-              aria-label="بستن کارهای عقب‌افتاده"
-              onClick={() => setOverdueOpen(false)}
-              className="absolute inset-0 animate-in bg-black/45 fade-in backdrop-blur-[2px] duration-150"
-            />
-
-            <div
-              role="dialog"
-              aria-modal="true"
-              aria-label="کارهای عقب‌افتاده"
-              className="relative flex max-h-[72dvh] w-full max-w-lg animate-in flex-col overflow-hidden rounded-t-3xl border border-border/60 bg-card shadow-2xl slide-in-from-bottom-4 duration-200"
-            >
-              <div className="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-muted-foreground/25" />
-
-              <div className="flex items-center gap-2 px-4 pb-2.5 pt-3">
-                <RiHistoryLine className="size-4 shrink-0 text-muted-foreground" />
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-semibold text-foreground">
-                    کارهای عقب‌افتاده
-                  </p>
-                  <p className="mt-0.5 text-[10.5px] text-muted-foreground">
-                    {toPersianDigits(overdueTasks.length)} کار از روزهای قبل
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setOverdueOpen(false)}
-                  aria-label="بستن"
-                  className="flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none transition-colors hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <RiCloseLine className="size-4" />
-                </button>
-              </div>
-
-              <div className="min-h-0 flex-1 overflow-y-auto no-scrollbar border-t border-border/50 px-2 py-1.5 pb-[calc(env(safe-area-inset-bottom)+1rem)]">
-                {overdueTasks.length === 0 ? (
-                  <div className="flex flex-col items-center gap-2 px-4 py-10 text-center">
-                    <span className="flex size-10 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-                      <RiCheckLine className="size-4" />
-                    </span>
-                    <p className="text-[11.5px] leading-relaxed text-muted-foreground">
-                      کاری از روزهای قبل باقی نمانده.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="flex flex-col gap-0.5">{renderOverdueRows(false)}</div>
-                )}
-              </div>
-            </div>
-          </div>,
-          document.body
-        )}
 
       {editingTask && (
         <TaskEditModal

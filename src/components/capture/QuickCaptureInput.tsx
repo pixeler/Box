@@ -67,6 +67,8 @@ interface QuickCaptureInputProps {
   variant?: 'modal' | 'inline';
   /** Which composer the surface opens with. The popup is task-first. */
   initialTab?: 'task' | 'note';
+  /** A habit starts life as a repeating task; the caller can preset the rule. */
+  initialRecurrenceRule?: string | null;
   /** Tighter spacing and typography for narrow calendar week columns. */
   compact?: boolean;
   className?: string;
@@ -83,6 +85,7 @@ export const QuickCaptureInput: React.FC<QuickCaptureInputProps> = ({
   defaultBoxId,
   initialTimeOfDay,
   initialTagIds,
+  initialRecurrenceRule = null,
   variant = 'modal',
   initialTab = 'task',
   compact = false,
@@ -96,7 +99,7 @@ export const QuickCaptureInput: React.FC<QuickCaptureInputProps> = ({
   const [dueDate, setDueDate] = useState<string | null>(currentSelectedDateKey);
   const [dueTime, setDueTime] = useState<string | null>(null);
   const [durationMinutes, setDurationMinutes] = useState<number | null>(null);
-  const [recurrenceRule, setRecurrenceRule] = useState<string | null>(null);
+  const [recurrenceRule, setRecurrenceRule] = useState<string | null>(initialRecurrenceRule);
   const [recurrenceStartDate, setRecurrenceStartDate] = useState<string | null>(null);
   const [recurrenceEndDate, setRecurrenceEndDate] = useState<string | null>(null);
   const [priority, setPriority] = useState<1 | 2 | 3 | undefined>(undefined);
@@ -148,10 +151,12 @@ export const QuickCaptureInput: React.FC<QuickCaptureInputProps> = ({
   }, [isActive, initialTimeOfDay]);
 
   // The popup is a shared surface for both entries: whichever one the caller
-  // asked for is the one it opens with.
+  // asked for is the one it opens with, including a preset repeat for a habit.
   useEffect(() => {
-    if (isOpen && !isInline) setActiveTab(initialTab);
-  }, [isOpen, isInline, initialTab]);
+    if (!isOpen || isInline) return;
+    setActiveTab(initialTab);
+    setRecurrenceRule(initialRecurrenceRule);
+  }, [isOpen, isInline, initialTab, initialRecurrenceRule]);
 
   // A caller can start the entry already tagged (for example, from a tag page).
   const initialTagKey = (initialTagIds ?? []).join('|');

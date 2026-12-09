@@ -25,8 +25,12 @@ import { NoteGlyph } from '@/components/notebook/NoteGlyph';
 import { getNoteColorPreset } from '@/components/notebook/noteTheme';
 import { getTagColor } from '@/components/tags/tagTheme';
 import { useRecentItems, type RecentItem } from '@/hooks/useRecentItems';
+import { useSidebarConfig } from '@/lib/appearance';
 import {
   ArrowUpDown,
+  Bookmark,
+  Calendar,
+  CalendarRange,
   Check,
   Hash,
   ChevronDown,
@@ -39,8 +43,8 @@ import {
   Files,
   Folder,
   Info,
-  ListTodo,
   LogOut,
+  MoreVertical,
   Palette,
   PanelRight,
   Pin,
@@ -51,6 +55,8 @@ import {
   Settings,
   SquareCheck,
   SquareText,
+  Sun,
+  Table2,
   Timer,
   Trash,
   User,
@@ -76,6 +82,7 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from '@/components/ui/context-menu';
+import { Tooltip } from '@/components/ui/tooltip';
 import {
   RiArrowLeftSLine,
   RiArrowRightSLine,
@@ -111,11 +118,10 @@ export interface SidebarProps {
 const NAV_ITEMS = [
   {
     id: 'day' as const,
-    label: 'کارها',
-    icon: ListTodo,
-    activeIcon: ListTodo,
-    // The old today / calendar / all-tasks routes all land on this screen.
-    match: ['day', 'todo', 'calendar'] as ActiveTab[],
+    label: 'امروز',
+    icon: Sun,
+    activeIcon: Sun,
+    match: ['day', 'todo'] as ActiveTab[],
   },
 ];
 
@@ -170,6 +176,35 @@ const formatCreatedDate = (timestamp: number): string => {
   }
 };
 
+/** Compact Antigravity-style trailing timestamp (e.g. ۲س، ۹ر، ۳م). */
+const formatCompactAge = (timestamp: number): string => {
+  if (!timestamp) return '';
+  const diffSec = Math.max(0, Math.floor((Date.now() - timestamp) / 1000));
+  if (diffSec < 60) return 'الان';
+  const mins = Math.floor(diffSec / 60);
+  if (mins < 60) return `${toPersianDigits(mins)}د`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${toPersianDigits(hours)}س`;
+  const days = Math.floor(hours / 24);
+  if (days < 30) return `${toPersianDigits(days)}ر`;
+  const months = Math.floor(days / 30);
+  if (months < 12) return `${toPersianDigits(months)}م`;
+  const years = Math.floor(months / 12);
+  return `${toPersianDigits(years)}سال`;
+};
+
+/** Smooth GPU-friendly collapsible region for sidebar sections. */
+const SmoothCollapse: React.FC<{
+  open: boolean;
+  id?: string;
+  className?: string;
+  children: React.ReactNode;
+}> = ({ open, id, className, children }) => (
+  <div id={id} data-open={open ? 'true' : 'false'} className={cn('sidebar-collapse', className)}>
+    <div className="sidebar-collapse-inner">{children}</div>
+  </div>
+);
+
 const Shortcut: React.FC<{ children: React.ReactNode; className?: string }> = ({
   children,
   className,
@@ -197,9 +232,10 @@ const plainSnippet = (body?: string): string => {
 const RecentPreview: React.FC<{
   item: RecentItem;
   anchor: { top: number; right: number };
+  closing?: boolean;
   relativeTime: (timestamp: number) => string;
   folderPath?: string;
-}> = ({ item, anchor, relativeTime, folderPath }) => {
+}> = ({ item, anchor, closing = false, relativeTime, folderPath }) => {
   if (typeof document === 'undefined') return null;
 
   const TypeIcon = item.type === 'note' ? SquareText : SquareCheck;
@@ -220,8 +256,9 @@ const RecentPreview: React.FC<{
 
   return createPortal(
     <div
-      style={{ position: 'fixed', top: anchor.top, right: anchor.right, width: 300, zIndex: 40 }}
-      className="pointer-events-none rounded-xl bg-popover p-3 text-popover-foreground shadow-2xl"
+      data-state={closing ? 'closed' : 'open'}
+      style={{ position: 'fixed', top: anchor.top, right: anchor.right, width: 296, zIndex: 40 }}
+      className="recent-preview-card pointer-events-none rounded-[10px] border border-border/80 bg-popover p-3 text-popover-foreground shadow-2xl"
       aria-hidden="true"
     >
       <div className="flex items-center gap-1.5 text-[11px] text-subtle">
@@ -272,8 +309,13 @@ const RecentRow: React.FC<{
   refresh: () => Promise<void>;
 }> = ({ item, relativeTime, folderPath, onOpenTask, onOpenNote, onNavigate, refresh }) => {
   const [preview, setPreview] = useState<{ top: number; right: number } | null>(null);
+  const [previewClosing, setPreviewClosing] = useState(false);
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [contextOpen, setContextOpen] = useState(false);
   const hoverTimer = useRef<number | null>(null);
+  const closeTimer = useRef<number | null>(null);
 
+  const menuActive = dropdownOpen || contextOpen;
   const TypeIcon = item.type === 'note' ? SquareText : SquareCheck;
   const noteGlyph = item.type === 'note' ? item.note.icon : undefined;
   const noteColor =
@@ -281,29 +323,54 @@ const RecentRow: React.FC<{
       ? getNoteColorPreset(item.note.color, 0)
       : null;
   const title = item.title;
+  const compactAge = formatCompactAge(item.timestamp);
 
-  const clearPreview = () => {
+  const clearPreview = (instant = false) => {
     if (hoverTimer.current) {
       window.clearTimeout(hoverTimer.current);
       hoverTimer.current = null;
     }
-    setPreview(null);
+    if (closeTimer.current) {
+      window.clearTimeout(closeTimer.current);
+      closeTimer.current = null;
+    }
+    if (instant || !preview) {
+      setPreviewClosing(false);
+      setPreview(null);
+      return;
+    }
+    setPreviewClosing(true);
+    closeTimer.current = window.setTimeout(() => {
+      setPreview(null);
+      setPreviewClosing(false);
+      closeTimer.current = null;
+    }, 110);
   };
 
   const showPreview = (element: HTMLElement) => {
+    if (menuActive) return;
     if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
 
+    if (closeTimer.current) {
+      window.clearTimeout(closeTimer.current);
+      closeTimer.current = null;
+    }
+    setPreviewClosing(false);
+
     const rect = element.getBoundingClientRect();
-    const top = Math.max(12, Math.min(rect.top - 10, window.innerHeight - 150));
+    const top = Math.max(12, Math.min(rect.top - 10, window.innerHeight - 165));
     const right = Math.max(12, window.innerWidth - rect.left + 8);
 
     if (hoverTimer.current) window.clearTimeout(hoverTimer.current);
-    hoverTimer.current = window.setTimeout(() => setPreview({ top, right }), 180);
+    hoverTimer.current = window.setTimeout(() => setPreview({ top, right }), 240);
   };
 
   useEffect(() => {
     if (!preview) return;
-    const hide = () => setPreview(null);
+    const hide = () => {
+      setPreviewClosing(false);
+      setPreview(null);
+    };
     window.addEventListener('scroll', hide, true);
     window.addEventListener('resize', hide);
     return () => {
@@ -315,6 +382,7 @@ const RecentRow: React.FC<{
   useEffect(
     () => () => {
       if (hoverTimer.current) window.clearTimeout(hoverTimer.current);
+      if (closeTimer.current) window.clearTimeout(closeTimer.current);
     },
     []
   );
@@ -335,7 +403,7 @@ const RecentRow: React.FC<{
         toast.show(item.task.pinned ? 'از سنجاق خارج شد' : 'سنجاق شد');
       }
       await refresh();
-      clearPreview();
+      clearPreview(true);
     } catch (error) {
       console.error('Failed to toggle pin:', error);
       toast.show('تغییر وضعیت سنجاق انجام نشد');
@@ -349,7 +417,7 @@ const RecentRow: React.FC<{
       await taskRepo.update(item.task.id, { status: nextStatus });
       toast.show(nextStatus === 'done' ? 'کار انجام شد' : 'کار به حالت باز برگشت');
       await refresh();
-      clearPreview();
+      clearPreview(true);
     } catch (error) {
       console.error('Failed to toggle task:', error);
       toast.show('تغییر وضعیت کار انجام نشد');
@@ -371,7 +439,7 @@ const RecentRow: React.FC<{
       else await taskRepo.duplicate(item.task.id);
       toast.show('یک نسخهٔ کپی ساخته شد');
       await refresh();
-      clearPreview();
+      clearPreview(true);
     } catch (error) {
       console.error('Failed to duplicate the item:', error);
       toast.show('تکثیر انجام نشد');
@@ -384,7 +452,7 @@ const RecentRow: React.FC<{
       else await taskRepo.softDelete(item.task.id);
       toast.show(item.type === 'note' ? 'یادداشت حذف شد' : 'کار حذف شد');
       await refresh();
-      clearPreview();
+      clearPreview(true);
     } catch (error) {
       console.error('Failed to delete the item:', error);
       toast.show('حذف انجام نشد');
@@ -396,114 +464,179 @@ const RecentRow: React.FC<{
   return (
     <ContextMenu
       onOpenChange={(open) => {
-        if (open) clearPreview();
+        setContextOpen(open);
+        if (open) clearPreview(true);
       }}
     >
       <ContextMenuTrigger asChild>
         <div
+          data-menu-open={menuActive ? 'true' : undefined}
           onMouseEnter={(event) => showPreview(event.currentTarget)}
-          onMouseLeave={clearPreview}
-          onFocus={(event) => showPreview(event.currentTarget)}
-          onBlur={clearPreview}
-          className="group/recent relative flex h-9 w-full min-w-0 items-center gap-1 rounded-md px-1.5 transition-colors hover:bg-foreground/[0.04] focus-within:bg-foreground/[0.04]"
+          onMouseLeave={() => clearPreview(false)}
+          onFocus={(event) => {
+            if (event.target === event.currentTarget) showPreview(event.currentTarget);
+          }}
+          onBlur={() => clearPreview(false)}
+          className={cn(
+            'sidebar-item-row group/recent relative flex h-8 w-full min-w-0 items-center gap-1 rounded-[7px] px-1.5 transition-colors hover:bg-foreground/[0.055] focus-within:bg-foreground/[0.055]',
+            menuActive && 'bg-foreground/[0.07]'
+          )}
         >
-      <button
-        type="button"
-        onClick={openItem}
-        className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-sm text-right outline-none"
-      >
-        <span
-          aria-hidden="true"
-          title={noteColor?.name}
-          className="flex size-6 shrink-0 items-center justify-center"
-        >
-          {/* The colour is a soft tint behind the glyph, tight enough that the
-              title stays in line with every other row. */}
-          <span
-            className={
-              noteColor
-                ? 'flex size-[19px] items-center justify-center rounded-[6px]'
-                : 'flex items-center justify-center'
-            }
-            style={noteColor ? { backgroundColor: `${noteColor.dot}26` } : undefined}
-          >
-            {noteGlyph ? (
-              <NoteGlyph icon={noteGlyph} className="size-3.5" emojiClassName="text-[12px]" />
-            ) : (
-              <TypeIcon className="size-4 shrink-0 text-subtle" />
-            )}
-          </span>
-        </span>
-        <span className="min-w-0 flex-1 truncate text-[14px] leading-5 text-muted-foreground group-hover/recent:text-foreground">
-          {title}
-        </span>
-      </button>
-
-      <DropdownMenu
-        onOpenChange={(open) => {
-          if (open) clearPreview();
-        }}
-      >
-        <DropdownMenuTrigger asChild>
           <button
             type="button"
-            aria-label="گزینه‌های این مورد"
-            title="گزینه‌ها"
-            onClick={(event) => event.stopPropagation()}
-            onPointerDown={(event) => event.stopPropagation()}
-            className="flex size-7 shrink-0 items-center justify-center rounded-md text-subtle opacity-100 transition-colors hover:bg-foreground/[0.06] hover:text-foreground focus-visible:opacity-100 md:opacity-0 md:group-hover/recent:opacity-100 md:group-focus-within/recent:opacity-100"
+            onClick={openItem}
+            className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-sm text-right outline-none"
           >
-            <Ellipsis className="size-4" />
+            <span
+              aria-hidden="true"
+              className="flex size-5 shrink-0 items-center justify-center"
+            >
+              {/* The colour is a soft tint behind the glyph, tight enough that the
+                  title stays in line with every other row. */}
+              <span
+                className={
+                  noteColor
+                    ? 'flex size-[18px] items-center justify-center rounded-[5px]'
+                    : 'flex items-center justify-center'
+                }
+                style={noteColor ? { backgroundColor: `${noteColor.dot}26` } : undefined}
+              >
+                {noteGlyph ? (
+                  <NoteGlyph icon={noteGlyph} className="size-3.5" emojiClassName="text-[11.5px]" />
+                ) : (
+                  <TypeIcon className="size-[15px] shrink-0 text-subtle transition-colors group-hover/recent:text-muted-foreground" />
+                )}
+              </span>
+            </span>
+            <span
+              className={cn(
+                'min-w-0 flex-1 truncate text-[13px] leading-5 transition-colors',
+                menuActive
+                  ? 'text-foreground'
+                  : 'text-muted-foreground group-hover/recent:text-foreground'
+              )}
+            >
+              {title}
+            </span>
           </button>
-        </DropdownMenuTrigger>
 
-        <DropdownMenuContent
-          align="end"
-          sideOffset={6}
-          className="w-48 p-1"
-          style={{ zIndex: CHROME_MENU_Z }}
-        >
-          <DropdownMenuItem onSelect={openItem}>
-            <TypeIcon className="size-3.5 text-subtle" />
-            <span>باز کردن</span>
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => void togglePin()}>
-            {pinned ? (
-              <PinOff className="size-3.5 text-subtle" />
-            ) : (
-              <Pin className="size-3.5 text-subtle" />
-            )}
-            <span>{pinned ? 'برداشتن سنجاق' : 'سنجاق کردن'}</span>
-          </DropdownMenuItem>
-          {item.type === 'task' && (
-            <DropdownMenuItem onSelect={() => void toggleTaskDone()}>
-              <CircleCheck className="size-3.5 text-subtle" />
-              <span>{item.task.status === 'done' ? 'برگرداندن به انجام‌نشده' : 'علامت انجام‌شده'}</span>
-            </DropdownMenuItem>
+          {compactAge && (
+            <span
+              aria-hidden="true"
+              className={cn(
+                'sidebar-row-meta shrink-0 ps-1 text-[11px] tabular-nums text-subtle transition-opacity duration-150',
+                menuActive
+                  ? 'opacity-0'
+                  : 'max-md:hidden md:opacity-100 md:group-hover/recent:opacity-0 md:group-focus-within/recent:opacity-0'
+              )}
+            >
+              {compactAge}
+            </span>
           )}
-          <DropdownMenuItem onSelect={() => void copyTitle()}>
-            <Copy className="size-3.5 text-subtle" />
-            <span>کپی عنوان</span>
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => void duplicateItem()}>
-            <Files className="size-3.5 text-subtle" />
-            <span>تکثیر</span>
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem
-            onSelect={() => void deleteItem()}
-            className="text-destructive focus:bg-destructive/10 focus:text-destructive"
+
+          <div
+            className={cn(
+              'sidebar-row-actions absolute inset-y-0 left-1 flex items-center gap-0.5 ps-4 transition-[opacity,transform] duration-150',
+              menuActive
+                ? 'pointer-events-auto translate-x-0 opacity-100'
+                : 'max-md:pointer-events-auto max-md:opacity-100 md:pointer-events-none md:translate-x-1 md:opacity-0 md:group-hover/recent:pointer-events-auto md:group-hover/recent:translate-x-0 md:group-hover/recent:opacity-100 md:group-focus-within/recent:pointer-events-auto md:group-focus-within/recent:translate-x-0 md:group-focus-within/recent:opacity-100'
+            )}
           >
-            <Trash className="size-3.5 text-subtle" />
-            <span>{item.type === 'note' ? 'حذف یادداشت' : 'حذف کار'}</span>
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+            <Tooltip content={pinned ? 'برداشتن سنجاق' : 'سنجاق کردن'} side="top" sideOffset={6}>
+              <button
+                type="button"
+                aria-label={pinned ? 'برداشتن سنجاق' : 'سنجاق کردن'}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  void togglePin();
+                }}
+                onPointerDown={(event) => event.stopPropagation()}
+                className={cn(
+                  'sidebar-row-icon-btn flex size-6 shrink-0 items-center justify-center rounded-[5px] transition-colors hover:bg-foreground/[0.09] hover:text-foreground',
+                  pinned ? 'text-foreground/85' : 'text-subtle'
+                )}
+              >
+                {pinned ? (
+                  <PinOff className="size-[13.5px]" />
+                ) : (
+                  <Pin className="size-[13.5px]" />
+                )}
+              </button>
+            </Tooltip>
+
+            <DropdownMenu
+              open={dropdownOpen}
+              onOpenChange={(open) => {
+                setDropdownOpen(open);
+                if (open) clearPreview(true);
+              }}
+            >
+              <DropdownMenuTrigger asChild>
+                <Tooltip content="گزینه‌ها" side="top" sideOffset={6} disabled={dropdownOpen}>
+                  <button
+                    type="button"
+                    aria-label="گزینه‌های این مورد"
+                    onClick={(event) => event.stopPropagation()}
+                    onPointerDown={(event) => event.stopPropagation()}
+                    className={cn(
+                      'sidebar-row-icon-btn flex size-6 shrink-0 items-center justify-center rounded-[5px] text-subtle transition-colors hover:bg-foreground/[0.09] hover:text-foreground',
+                      dropdownOpen && 'bg-foreground/[0.09] text-foreground'
+                    )}
+                  >
+                    <MoreVertical className="size-[14px]" />
+                  </button>
+                </Tooltip>
+              </DropdownMenuTrigger>
+
+              <DropdownMenuContent
+                align="end"
+                sideOffset={6}
+                className="w-48 p-1"
+                style={{ zIndex: CHROME_MENU_Z }}
+              >
+                <DropdownMenuItem onSelect={openItem}>
+                  <TypeIcon className="size-3.5 text-subtle" />
+                  <span>باز کردن</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => void togglePin()}>
+                  {pinned ? (
+                    <PinOff className="size-3.5 text-subtle" />
+                  ) : (
+                    <Pin className="size-3.5 text-subtle" />
+                  )}
+                  <span>{pinned ? 'برداشتن سنجاق' : 'سنجاق کردن'}</span>
+                </DropdownMenuItem>
+                {item.type === 'task' && (
+                  <DropdownMenuItem onSelect={() => void toggleTaskDone()}>
+                    <CircleCheck className="size-3.5 text-subtle" />
+                    <span>{item.task.status === 'done' ? 'برگرداندن به انجام‌نشده' : 'علامت انجام‌شده'}</span>
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuItem onSelect={() => void copyTitle()}>
+                  <Copy className="size-3.5 text-subtle" />
+                  <span>کپی عنوان</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => void duplicateItem()}>
+                  <Files className="size-3.5 text-subtle" />
+                  <span>تکثیر</span>
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onSelect={() => void deleteItem()}
+                  variant="destructive"
+                >
+                  <Trash className="size-3.5" />
+                  <span>{item.type === 'note' ? 'حذف یادداشت' : 'حذف کار'}</span>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
 
           {preview && (
             <RecentPreview
               item={item}
               anchor={preview}
+              closing={previewClosing}
               relativeTime={relativeTime}
               folderPath={folderPath}
             />
@@ -541,7 +674,7 @@ const RecentRow: React.FC<{
         <ContextMenuSeparator />
         <ContextMenuItem
           onSelect={() => void deleteItem()}
-          className="text-destructive focus:bg-destructive/10 focus:text-destructive"
+          variant="destructive"
         >
           <Trash className="size-3.5" />
           <span>{item.type === 'note' ? 'حذف یادداشت' : 'حذف کار'}</span>
@@ -617,55 +750,56 @@ const AccountMenu: React.FC<{
     <div className="relative">
     <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
       <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          aria-label="منوی حساب کاربری"
-          className={cn(
-            'group relative flex w-full items-center rounded-md text-right transition-colors hover:bg-foreground/[0.04] focus-visible:bg-foreground/[0.04] group/account',
-            compact ? 'h-10 justify-center' : 'h-11 gap-2.5 px-2'
-          )}
-        >
-          <span className="flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-full bg-secondary">
-            {!avatarError && avatarUrl ? (
-              <img
-                src={avatarUrl}
-                alt=""
-                className="size-full object-cover"
-                onError={() => setAvatarError(true)}
-              />
-            ) : (
-              <User className="size-4 text-muted-foreground" />
+        <Tooltip content={displayName} side="left" sideOffset={10} disabled={!compact || menuOpen}>
+          <button
+            type="button"
+            aria-label="منوی حساب کاربری"
+            className={cn(
+              'group relative flex w-full items-center rounded-[7px] text-right transition-colors hover:bg-foreground/[0.055] focus-visible:bg-foreground/[0.055] group/account',
+              compact ? 'h-10 justify-center' : 'h-11 gap-2.5 px-2'
             )}
-          </span>
-
-          {!compact && (
-            <>
-              <div className="flex min-w-0 flex-1 flex-col items-start text-right">
-                <span className="truncate text-[13px] font-medium leading-5 text-foreground">
-                  {displayName}
-                </span>
-                <span
-                  title={syncErrorMessage || undefined}
-                  className={cn(
-                    'flex min-w-0 items-center gap-1.5 truncate text-[11px] leading-4',
-                    !online || syncState === 'error' || syncState === 'table_missing'
-                      ? 'text-amber-600 dark:text-amber-400'
-                      : 'text-subtle'
-                  )}
-                >
-                  {(!online || syncState === 'error' || syncState === 'table_missing') && (
-                    <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
-                  )}
-                  <span className="truncate">{syncLabel}</span>
-                </span>
-              </div>
-              {!syncFailed && (
-                <ChevronDown className="size-3.5 shrink-0 text-subtle transition-transform duration-150 group-data-[state=open]/account:rotate-180" />
+          >
+            <span className="flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-full bg-secondary">
+              {!avatarError && avatarUrl ? (
+                <img
+                  src={avatarUrl}
+                  alt=""
+                  className="size-full object-cover"
+                  onError={() => setAvatarError(true)}
+                />
+              ) : (
+                <User className="size-4 text-muted-foreground" />
               )}
-            </>
-          )}
-          {compact && <RailTip label={displayName} />}
-        </button>
+            </span>
+
+            {!compact && (
+              <>
+                <div className="flex min-w-0 flex-1 flex-col items-start text-right">
+                  <span className="truncate text-[13px] font-medium leading-5 text-foreground">
+                    {displayName}
+                  </span>
+                  <span
+                    title={syncErrorMessage || undefined}
+                    className={cn(
+                      'flex min-w-0 items-center gap-1.5 truncate text-[11px] leading-4',
+                      !online || syncState === 'error' || syncState === 'table_missing'
+                        ? 'text-amber-600 dark:text-amber-400'
+                        : 'text-subtle'
+                    )}
+                  >
+                    {(!online || syncState === 'error' || syncState === 'table_missing') && (
+                      <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
+                    )}
+                    <span className="truncate">{syncLabel}</span>
+                  </span>
+                </div>
+                {!syncFailed && (
+                  <ChevronDown className="size-3.5 shrink-0 text-subtle transition-transform duration-150 group-data-[state=open]/account:rotate-180" />
+                )}
+              </>
+            )}
+          </button>
+        </Tooltip>
       </DropdownMenuTrigger>
 
       <DropdownMenuContent
@@ -734,7 +868,7 @@ const AccountMenu: React.FC<{
             <Ellipsis className="size-4 text-subtle" />
             <span>سایر</span>
           </DropdownMenuSubTrigger>
-          <DropdownMenuSubContent className="min-w-52">
+          <DropdownMenuSubContent className="min-w-52" style={{ zIndex: CHROME_MENU_Z + 1 }}>
             <DropdownMenuItem onSelect={() => onOpenSettings('theme')}>
               <Palette className="size-4 text-subtle" />
               <span>تم و ظاهر</span>
@@ -830,6 +964,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onClose,
 }) => {
   const collapseShortcut = shortcutLabel('B');
+  const [sidebarConfig] = useSidebarConfig();
   const { route } = useRoute();
   const section = route.section ?? null;
   const {
@@ -859,7 +994,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     if (activeTab === 'notebook') setNotesOpen(true);
   }, [activeTab]);
 
-  // The global "/" shortcut asks this menu to open instead of the search modal.
+  // Global N (or Persian د) / "/" opens the «جدید» menu in the sidebar.
   useEffect(() => {
     const openNewMenu = () => setNewMenuOpen(true);
     window.addEventListener('box:open-new-menu', openNewMenu);
@@ -965,7 +1100,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   return (
     <aside
       className={cn(
-        'flex h-full w-full flex-col bg-sidebar px-2 pb-2 pt-3 text-sidebar-foreground [&_svg]:stroke-[1.75]',
+        'flex h-full w-full flex-col bg-sidebar px-2 pb-2 pt-2 text-sidebar-foreground [&_svg]:stroke-[1.75]',
         compact ? 'overflow-visible' : 'overflow-hidden'
       )}
       aria-label="ناوبری اصلی"
@@ -986,457 +1121,551 @@ export const Sidebar: React.FC<SidebarProps> = ({
       <div
         className={cn(
           'flex h-10 shrink-0 items-center',
-          compact ? 'justify-center' : 'justify-between pe-0.5'
+          compact ? 'justify-center' : 'justify-between gap-2 pe-0.5'
         )}
       >
         {canCollapse && compact && onToggleCollapsed ? (
-          <button
-            type="button"
-            onClick={onToggleCollapsed}
-            title={`باز کردن منو (${collapseShortcut})`}
-            aria-label="باز کردن منو"
-            aria-keyshortcuts={shortcutAria('B')}
-            className="group/brand relative flex size-9 items-center justify-center rounded-md transition-colors hover:bg-foreground/[0.06]"
-          >
-            <img
-              src="/Boxs/Box 2.png"
-              alt=""
-              className="size-7 rounded-md object-contain transition-opacity group-hover/brand:opacity-0"
-            />
-            <PanelRight className="absolute size-[18px] text-muted-foreground opacity-0 transition-opacity group-hover/brand:opacity-100" />
-          </button>
+          <Tooltip content="باز کردن منو" shortcut={collapseShortcut} side="left" sideOffset={10}>
+            <button
+              type="button"
+              onClick={onToggleCollapsed}
+              aria-label="باز کردن منو"
+              aria-keyshortcuts={shortcutAria('B')}
+              className="group/brand relative flex size-9 items-center justify-center rounded-[7px] transition-colors hover:bg-foreground/[0.06]"
+            >
+              <img
+                src="/Boxs/Box 2.png"
+                alt=""
+                className="size-8 rounded-md object-contain transition-opacity group-hover/brand:opacity-0"
+              />
+              <PanelRight className="absolute size-[18px] text-muted-foreground opacity-0 transition-opacity group-hover/brand:opacity-100" />
+            </button>
+          </Tooltip>
         ) : (
           <div
             className={cn(
-              'flex min-w-0 flex-1 items-center justify-between gap-3 ps-2.5',
-              compact && 'justify-center'
+              'flex min-w-0 flex-1 items-center justify-between gap-2 ps-1.5',
+              compact && 'justify-center ps-0'
             )}
           >
-            <span className="group/brand flex min-w-0 items-center gap-1.5">
+            <span className="group/brand flex min-w-0 items-center gap-2">
               <img
                 src="/Boxs/Box 2.png"
                 alt="جعبه"
-                className="size-7 shrink-0 rounded-md object-contain"
+                className="size-8 shrink-0 rounded-md object-contain"
               />
               <span className="max-w-0 overflow-hidden whitespace-nowrap text-[13px] font-medium text-foreground opacity-0 transition-all duration-200 group-hover/brand:max-w-12 group-hover/brand:opacity-100">
                 جعبه
               </span>
             </span>
 
-            {!compact && onOpenSearch && (
-              <button
-                type="button"
-                onClick={() => {
-                  onOpenSearch();
-                  onNavigate?.();
-                }}
-                title={`جستجو (${shortcutLabel('P')})`}
-                aria-label="جستجوی همه‌کاره"
-                aria-keyshortcuts={shortcutAria('P')}
-                className="flex h-7 shrink-0 items-center gap-1 rounded-md px-1.5 text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
-              >
-                <Search className="size-4" />
-                <Shortcut>{shortcutLabel('P')}</Shortcut>
-              </button>
+            {!compact && (
+              <div className="flex shrink-0 items-center gap-1">
+                <DropdownMenu open={newMenuOpen} onOpenChange={setNewMenuOpen}>
+                  <DropdownMenuTrigger asChild>
+                    <Tooltip content="جدید" shortcut="N" side="bottom" disabled={newMenuOpen}>
+                      <button
+                        type="button"
+                        aria-label="جدید"
+                        aria-keyshortcuts="N"
+                        className="sidebar-primary-action flex size-7 shrink-0 items-center justify-center rounded-[7px] text-muted-foreground outline-none transition-colors hover:bg-foreground/[0.06] hover:text-foreground data-[state=open]:bg-foreground/[0.08] data-[state=open]:text-foreground"
+                      >
+                        <Plus className="size-4" />
+                      </button>
+                    </Tooltip>
+                  </DropdownMenuTrigger>
+
+                  <DropdownMenuContent
+                    align="end"
+                    sideOffset={6}
+                    className="w-44 p-1"
+                    style={{ zIndex: CHROME_MENU_Z }}
+                  >
+                    <DropdownMenuItem
+                      onSelect={() => {
+                        onOpenAdd();
+                        onNavigate?.();
+                      }}
+                    >
+                      <SquareCheck className="size-3.5 text-subtle" />
+                      <span className="flex-1">کار</span>
+                      <Shortcut>T</Shortcut>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onSelect={() => {
+                        onOpenNote();
+                        onNavigate?.();
+                      }}
+                    >
+                      <SquareText className="size-3.5 text-subtle" />
+                      <span className="flex-1">یادداشت</span>
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+
+                {onOpenSearch && (
+                  <Tooltip content="جستجو" shortcut={shortcutLabel('P')} side="bottom">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onOpenSearch();
+                        onNavigate?.();
+                      }}
+                      aria-label="جستجوی همه‌کاره"
+                      aria-keyshortcuts={shortcutAria('P')}
+                      className="flex h-7 shrink-0 items-center gap-1.5 rounded-[7px] px-2 text-muted-foreground outline-none transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
+                    >
+                      <Search className="size-[15px] shrink-0" />
+                      <Shortcut>{shortcutLabel('P')}</Shortcut>
+                    </button>
+                  </Tooltip>
+                )}
+              </div>
             )}
           </div>
         )}
 
-        {!compact && (
+        {!compact && (showNavControls || onClose) && (
           <div className="flex shrink-0 items-center gap-0.5">
             {showNavControls && (
               <>
-            <button
-              type="button"
-              onClick={onBack}
-              disabled={!canGoBack}
-              title="بازگشت"
-              aria-label="بازگشت"
-              className="flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
-            >
-              <RiArrowRightSLine className="size-[18px]" />
-            </button>
-            <button
-              type="button"
-              onClick={onForward}
-              disabled={!canGoForward}
-              title="جلو"
-              aria-label="جلو"
-              className="flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
-            >
-              <RiArrowLeftSLine className="size-[18px]" />
-            </button>
-            {canCollapse && onToggleCollapsed && (
-              <button
-                type="button"
-                onClick={onToggleCollapsed}
-                title={`بستن سایدبار (${collapseShortcut})`}
-                aria-label="بستن سایدبار"
-                aria-keyshortcuts={shortcutAria('B')}
-                className="flex size-8 items-center justify-center rounded-md text-subtle transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
-              >
-                <PanelRight className="size-[17px]" />
-              </button>
-            )}
+                <Tooltip content="بازگشت" side="bottom" disabled={!canGoBack}>
+                  <button
+                    type="button"
+                    onClick={onBack}
+                    disabled={!canGoBack}
+                    aria-label="بازگشت"
+                    className="flex size-7 items-center justify-center rounded-[7px] text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
+                  >
+                    <RiArrowRightSLine className="size-[18px]" />
+                  </button>
+                </Tooltip>
+                <Tooltip content="جلو" side="bottom" disabled={!canGoForward}>
+                  <button
+                    type="button"
+                    onClick={onForward}
+                    disabled={!canGoForward}
+                    aria-label="جلو"
+                    className="flex size-7 items-center justify-center rounded-[7px] text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground disabled:pointer-events-none disabled:opacity-30"
+                  >
+                    <RiArrowLeftSLine className="size-[18px]" />
+                  </button>
+                </Tooltip>
+                {canCollapse && onToggleCollapsed && (
+                  <Tooltip content="بستن سایدبار" shortcut={collapseShortcut} side="bottom">
+                    <button
+                      type="button"
+                      onClick={onToggleCollapsed}
+                      aria-label="بستن سایدبار"
+                      aria-keyshortcuts={shortcutAria('B')}
+                      className="flex size-7 items-center justify-center rounded-[7px] text-subtle transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
+                    >
+                      <PanelRight className="size-[16px]" />
+                    </button>
+                  </Tooltip>
+                )}
               </>
             )}
             {onClose && (
-              <button
-                type="button"
-                onClick={onClose}
-                title="بستن منو"
-                aria-label="بستن منو"
-                className="flex size-8 items-center justify-center rounded-md text-subtle transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
-              >
-                <X className="size-[18px]" />
-              </button>
+              <Tooltip content="بستن منو" side="bottom">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label="بستن منو"
+                  className="flex size-7 items-center justify-center rounded-[7px] text-subtle transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
+                >
+                  <X className="size-[17px]" />
+                </button>
+              </Tooltip>
             )}
           </div>
         )}
       </div>
 
-      <nav className={cn('mt-4 flex flex-col gap-0.5', compact && 'items-center')} aria-label="صفحه‌ها">
-        <DropdownMenu open={newMenuOpen} onOpenChange={setNewMenuOpen}>
-          <DropdownMenuTrigger asChild>
-            <button
-              type="button"
-              title="جدید (/)"
-              aria-label="جدید"
-              className={cn(
-                'group relative flex h-9 w-full items-center rounded-md text-[13px] font-medium text-muted-foreground transition-colors hover:bg-foreground/[0.04] hover:text-foreground data-[state=open]:bg-foreground/[0.06] data-[state=open]:text-foreground',
-                compact ? 'justify-center' : 'gap-2.5 px-2.5'
-              )}
-            >
-              <Plus className="size-[18px] shrink-0" />
-              {compact ? (
-                <RailTip label="جدید (/)" />
-              ) : (
-                <>
-                  <span className="min-w-0 flex-1 truncate text-right leading-5">جدید</span>
-                  <Shortcut>/</Shortcut>
-                </>
-              )}
-            </button>
-          </DropdownMenuTrigger>
-
-          <DropdownMenuContent
-            align="end"
-            sideOffset={6}
-            className="w-44 p-1"
-            style={{ zIndex: CHROME_MENU_Z }}
-          >
-            <DropdownMenuItem
-              onSelect={() => {
-                onOpenAdd();
-              }}
-            >
-              <SquareCheck className="size-3.5 text-subtle" />
-              <span className="flex-1">کار</span>
-              <Shortcut>T</Shortcut>
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onSelect={() => {
-                onOpenNote();
-                onNavigate?.();
-              }}
-            >
-              <SquareText className="size-3.5 text-subtle" />
-              <span className="flex-1">یادداشت</span>
-              <Shortcut>N</Shortcut>
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-
-        {NAV_ITEMS.map((item) => (
-          <SidebarNavItem
-            key={item.id}
-            label={item.label}
-            icon={item.icon}
-            activeIcon={item.activeIcon}
-            active={item.match.includes(activeTab)}
-            compact={compact}
-            onClick={() => navigate(item.id)}
-          />
-        ))}
-
-        <div
-          className={cn(
-            'group group/notes relative flex h-9 items-center rounded-md text-[13px] transition-colors',
-            activeTab === 'notebook'
-              ? 'bg-foreground/[0.06] text-foreground'
-              : 'text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground',
-            compact ? 'w-full justify-center' : 'ps-2.5'
-          )}
-        >
-          <button
-            type="button"
-            onClick={() => {
-              if (compact) {
-                navigate('notebook');
-                return;
-              }
-              setNotesOpen((open) => {
-                if (!open && section) {
-                  navigateRoute({ tab: 'notebook', folderId: null, noteId: null, section: null });
-                }
-                return !open;
-              });
-            }}
-            title={compact ? undefined : notesOpen ? 'بستن پوشه‌ها' : 'باز کردن پوشه‌ها'}
-            aria-label={
-              compact
-                ? 'یادداشت‌ها'
-                : notesOpen
-                ? 'بستن پوشه‌های یادداشت'
-                : 'باز کردن پوشه‌های یادداشت'
-            }
-            aria-expanded={compact ? undefined : notesOpen}
-            aria-controls={compact ? undefined : 'sidebar-notes-tree'}
-            className={cn(
-              'flex size-7 shrink-0 items-center justify-center rounded-md text-current outline-none',
-              !compact && '-ms-1.5'
-            )}
-          >
-            {compact ? (
-              <SquareText className="size-[18px] shrink-0" />
-            ) : (
-              <span className="relative flex size-[18px] items-center justify-center">
-                <SquareText className="size-[18px] shrink-0 group-hover/notes:hidden group-focus-within/notes:hidden max-md:hidden" />
-                <ChevronDown
-                  className={cn(
-                    'hidden size-[18px] shrink-0 group-hover/notes:block group-focus-within/notes:block max-md:block',
-                    !notesOpen && 'rotate-90'
-                  )}
-                />
-              </span>
-            )}
-          </button>
-
-          {compact ? (
-            <RailTip label="یادداشت‌ها" />
-          ) : (
-            <button
-              type="button"
-              onClick={() => {
-                navigateRoute({ tab: 'notebook', folderId: null, noteId: null, section: null });
-                onNavigate?.();
-                setNotesOpen(true);
-              }}
-              aria-current={activeTab === 'notebook' ? 'page' : undefined}
-              className="flex h-full min-w-0 flex-1 items-center ps-1 pe-2 text-right outline-none"
-            >
-              <span className="flex-1 truncate leading-5">یادداشت‌ها</span>
-            </button>
-          )}
-        </div>
-
-        {!compact && notesOpen && (
-          <div id="sidebar-notes-tree" className="mt-0.5 ps-2">
-            <SidebarFolderTree
-              showAll={false}
-              onNavigate={() => {
-                onTabChange('notebook');
-                onNavigate?.();
-              }}
+      <nav
+        className={cn(
+          'mt-2 flex flex-col gap-0.5',
+          compact && 'items-center'
+        )}
+        aria-label="صفحه‌ها"
+      >
+        {sidebarConfig.visibleNav.tasks &&
+          NAV_ITEMS.map((item) => (
+            <SidebarNavItem
+              key={item.id}
+              label={item.label}
+              icon={item.icon}
+              activeIcon={item.activeIcon}
+              active={item.match.includes(activeTab)}
+              compact={compact}
+              onClick={() => navigate(item.id)}
             />
-          </div>
+          ))}
+
+        {sidebarConfig.visibleNav.upcoming && (
+          <SidebarNavItem
+            label="پیش‌رو"
+            icon={CalendarRange}
+            active={activeTab === 'upcoming'}
+            compact={compact}
+            onClick={() => navigate('upcoming')}
+          />
+        )}
+
+        {sidebarConfig.visibleNav.calendar && (
+          <SidebarNavItem
+            label="تقویم"
+            icon={Calendar}
+            active={activeTab === 'calendar'}
+            compact={compact}
+            onClick={() => navigate('calendar')}
+          />
+        )}
+
+        {sidebarConfig.visibleNav.notes && (
+          <SidebarNavItem
+            label="یادداشت‌ها"
+            icon={SquareText}
+            active={activeTab === 'notebook' && !section && !route.folderId}
+            compact={compact}
+            onClick={() => {
+              navigateRoute({ tab: 'notebook', folderId: null, noteId: null, section: null });
+              onNavigate?.();
+            }}
+          />
+        )}
+
+        {sidebarConfig.visibleNav.boxes && (
+          <>
+            <div
+              data-active={
+                activeTab === 'notebook' && (section === 'boxes' || Boolean(route.folderId))
+                  ? 'true'
+                  : undefined
+              }
+              className={cn(
+                'sidebar-notes-row group group/notes relative flex h-8 items-center rounded-[7px] text-[13px] transition-colors',
+                activeTab === 'notebook' && (section === 'boxes' || Boolean(route.folderId))
+                  ? 'bg-foreground/[0.065] text-foreground'
+                  : 'text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground',
+                compact ? 'w-full justify-center' : 'ps-2'
+              )}
+            >
+              <Tooltip
+                content={compact ? 'باکس‌ها' : notesOpen ? 'بستن باکس‌ها' : 'باز کردن باکس‌ها'}
+                side={compact ? 'left' : 'top'}
+                sideOffset={compact ? 10 : 6}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (compact) {
+                      navigateRoute({ tab: 'notebook', folderId: null, noteId: null, section: 'boxes' });
+                      onNavigate?.();
+                      return;
+                    }
+                    setNotesOpen((open) => !open);
+                  }}
+                  aria-label={
+                    compact
+                      ? 'باکس‌ها'
+                      : notesOpen
+                      ? 'بستن لیست باکس‌ها'
+                      : 'باز کردن لیست باکس‌ها'
+                  }
+                  aria-expanded={compact ? undefined : notesOpen}
+                  aria-controls={compact ? undefined : 'sidebar-notes-tree'}
+                  className={cn(
+                    'flex size-6 shrink-0 items-center justify-center rounded-md text-current outline-none',
+                    !compact && '-ms-1'
+                  )}
+                >
+                  {compact ? (
+                    <Folder className="size-[17px] shrink-0" />
+                  ) : (
+                    <span className="relative flex size-[16px] items-center justify-center">
+                      <Folder className="size-[16px] shrink-0 group-hover/notes:hidden group-focus-within/notes:hidden max-md:hidden" />
+                      <ChevronDown
+                        className={cn(
+                          'hidden size-[15px] shrink-0 transition-transform duration-150 group-hover/notes:block group-focus-within/notes:block max-md:block',
+                          !notesOpen && 'rotate-90'
+                        )}
+                      />
+                    </span>
+                  )}
+                </button>
+              </Tooltip>
+
+              {!compact && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigateRoute({ tab: 'notebook', folderId: null, noteId: null, section: 'boxes' });
+                    onNavigate?.();
+                    setNotesOpen(true);
+                  }}
+                  aria-current={
+                    activeTab === 'notebook' && section === 'boxes' ? 'page' : undefined
+                  }
+                  className="flex h-full min-w-0 flex-1 items-center ps-1.5 pe-2 text-right outline-none"
+                >
+                  <span className="flex-1 truncate leading-5">باکس‌ها</span>
+                </button>
+              )}
+            </div>
+
+            {!compact && (
+              <SmoothCollapse id="sidebar-notes-tree" open={notesOpen}>
+                <div className="mt-0.5 ps-2">
+                  <SidebarFolderTree
+                    showAll={false}
+                    onNavigate={() => {
+                      onTabChange('notebook');
+                      onNavigate?.();
+                    }}
+                  />
+                </div>
+              </SmoothCollapse>
+            )}
+          </>
+        )}
+
+        {sidebarConfig.visibleNav.tags && (
+          <SidebarNavItem
+            label="برچسب‌ها"
+            icon={Hash}
+            active={activeTab === 'notebook' && section === 'tags'}
+            compact={compact}
+            onClick={() => {
+              navigateRoute({ tab: 'notebook', folderId: null, noteId: null, section: 'tags' });
+              onNavigate?.();
+            }}
+          />
+        )}
+
+        {sidebarConfig.visibleNav.collections && (
+          <SidebarNavItem
+            label="مجموعه‌ها"
+            icon={Table2}
+            active={activeTab === 'collections'}
+            compact={compact}
+            onClick={() => navigate('collections')}
+          />
+        )}
+
+        {sidebarConfig.visibleNav.saved && (
+          <SidebarNavItem
+            label="ذخیره‌شده‌ها"
+            icon={Bookmark}
+            active={activeTab === 'saved'}
+            compact={compact}
+            onClick={() => navigate('saved')}
+          />
         )}
       </nav>
 
-      <div className={cn('mt-4 flex flex-col gap-0.5', compact && 'items-center')}>
-        {TOOL_ITEMS.map((item) => (
-          <SidebarNavItem
-            key={item.id}
-            label={item.label}
-            icon={item.icon}
-            active={activeTab === item.id}
-            compact={compact}
-            trailing={item.id === 'focus' ? <FocusSidebarBadge compact={compact} /> : undefined}
-            onClick={() => navigate(item.id)}
-          />
-        ))}
-      </div>
+      {sidebarConfig.visibleNav.focus && (
+        <div className={cn('mt-4 flex flex-col gap-0.5', compact && 'items-center')}>
+          {TOOL_ITEMS.map((item) => (
+            <SidebarNavItem
+              key={item.id}
+              label={item.label}
+              icon={item.icon}
+              active={activeTab === item.id}
+              compact={compact}
+              trailing={item.id === 'focus' ? <FocusSidebarBadge compact={compact} /> : undefined}
+              onClick={() => navigate(item.id)}
+            />
+          ))}
+        </div>
+      )}
 
       {!compact && (
-        <section
-          aria-labelledby="sidebar-recents-heading"
-          className="mt-5"
-        >
-          {(pinnedItems.length > 0 || pinnedTags.length > 0) && (
-            <div className="mb-5" aria-labelledby="sidebar-pinned-heading">
-              <div className="recents-header flex h-7 items-center px-2">
-                <h2 id="sidebar-pinned-heading" className="min-w-0 flex-1">
-                  <button
-                    type="button"
-                    onClick={() => setPinnedExpanded((expanded) => !expanded)}
-                    aria-expanded={pinnedExpanded}
-                    aria-controls="sidebar-pinned-list"
-                    className="inline-flex max-w-full items-center gap-1 rounded-sm text-[11px] font-medium text-subtle transition-colors hover:text-foreground"
-                  >
-                    <span>پین‌شده</span>
-                    <ChevronDown
-                      className={cn(
-                        'recents-controls size-3.5 shrink-0 transition-transform duration-150',
-                        !pinnedExpanded && 'rotate-90'
-                      )}
-                    />
-                  </button>
-                </h2>
-              </div>
-              {pinnedExpanded && (
-                <div id="sidebar-pinned-list" className="flex flex-col">
-                  {pinnedTags.map((tag) => {
-                    const color = getTagColor(tag);
-                    return (
+        <section aria-label="بخش‌های سایدبار" className="mt-5 space-y-5">
+          {sidebarConfig.sections.map((sec) => {
+            if (!sec.visible) return null;
+            if (sec.id === 'pinned') {
+              if (pinnedItems.length === 0 && pinnedTags.length === 0) return null;
+              return (
+                <div key="pinned" aria-labelledby="sidebar-pinned-heading">
+                  <div className="recents-header flex h-7 items-center px-2">
+                    <h2 id="sidebar-pinned-heading" className="min-w-0 flex-1">
                       <button
-                        key={`tag-${tag.id}`}
                         type="button"
-                        onClick={() => {
-                          navigateRoute({
-                            tab: 'notebook',
-                            folderId: null,
-                            noteId: null,
-                            section: 'tags',
-                            tagId: tag.id,
-                          });
-                          onNavigate?.();
-                        }}
-                        title={`#${tag.name}`}
-                        className="group/pinned-tag flex h-9 w-full min-w-0 items-center gap-2 rounded-md px-1.5 text-right transition-colors hover:bg-foreground/[0.04]"
+                        onClick={() => setPinnedExpanded((expanded) => !expanded)}
+                        aria-expanded={pinnedExpanded}
+                        aria-controls="sidebar-pinned-list"
+                        className="inline-flex max-w-full items-center gap-1 rounded-sm text-[11px] font-medium text-subtle transition-colors hover:text-foreground"
                       >
-                        <span className="flex size-6 shrink-0 items-center justify-center">
-                          <Hash className={cn('size-4', color.text)} />
-                        </span>
-                        <span className="min-w-0 flex-1 truncate text-[14px] leading-5 text-muted-foreground group-hover/pinned-tag:text-foreground">
-                          {tag.name}
-                        </span>
+                        <span>پین‌شده</span>
+                        <ChevronDown
+                          className={cn(
+                            'recents-controls size-3.5 shrink-0 transition-transform duration-150',
+                            !pinnedExpanded && 'rotate-90'
+                          )}
+                        />
                       </button>
-                    );
-                  })}
-                  {pinnedItems.map(renderRecentItem)}
+                    </h2>
+                  </div>
+                  <SmoothCollapse id="sidebar-pinned-list" open={pinnedExpanded}>
+                    <div className="flex flex-col gap-0.5">
+                      {pinnedTags.map((tag) => {
+                        const color = getTagColor(tag);
+                        return (
+                          <button
+                            key={`tag-${tag.id}`}
+                            type="button"
+                            onClick={() => {
+                              navigateRoute({
+                                tab: 'notebook',
+                                folderId: null,
+                                noteId: null,
+                                section: 'tags',
+                                tagId: tag.id,
+                              });
+                              onNavigate?.();
+                            }}
+                            className="group/pinned-tag flex h-8 w-full min-w-0 items-center gap-2 rounded-[7px] px-1.5 text-right transition-colors hover:bg-foreground/[0.055]"
+                          >
+                            <span className="flex size-5 shrink-0 items-center justify-center">
+                              <Hash className={cn('size-[15px]', color.text)} />
+                            </span>
+                            <span className="min-w-0 flex-1 truncate text-[13px] leading-5 text-muted-foreground group-hover/pinned-tag:text-foreground">
+                              {tag.name}
+                            </span>
+                          </button>
+                        );
+                      })}
+                      {pinnedItems.map(renderRecentItem)}
+                    </div>
+                  </SmoothCollapse>
                 </div>
-              )}
-            </div>
-          )}
+              );
+            }
 
-          <div
-            className={cn(
-              'recents-header flex h-7 items-center gap-1 px-2',
-              recentsOpen && 'recents-header-open'
-            )}
-          >
-            <h2 id="sidebar-recents-heading" className="min-w-0 flex-1">
-              <button
-                type="button"
-                onClick={toggleRecents}
-                aria-expanded={recentsExpanded}
-                aria-controls="sidebar-recents-list"
-                className="inline-flex max-w-full items-center gap-1 rounded-sm text-[11px] font-medium text-subtle transition-colors hover:text-foreground"
-              >
-                <span>اخیر</span>
-                <ChevronDown
+            return (
+              <div key="recents" aria-labelledby="sidebar-recents-heading">
+                <div
                   className={cn(
-                    'recents-controls size-3.5 shrink-0 transition-transform duration-150',
-                    !recentsExpanded && 'rotate-90'
-                  )}
-                />
-              </button>
-            </h2>
-            <button
-              type="button"
-              onClick={() => {
-                setRecentsExpanded(true);
-                if (recentsOpen) closeRecentsSearch();
-                else setRecentsOpen(true);
-              }}
-              aria-label={recentsOpen ? 'بستن جستجوی اخیر' : 'جستجو در اخیر'}
-              title={recentsOpen ? 'بستن جستجوی اخیر' : 'جستجو در اخیر'}
-              aria-expanded={recentsOpen}
-              className={cn(
-                'recents-controls flex size-6 items-center justify-center rounded-md text-subtle transition-colors hover:bg-foreground/[0.05] hover:text-foreground',
-                recentsOpen && 'bg-foreground/[0.06] text-foreground'
-              )}
-            >
-              <Search className="size-3.5" />
-            </button>
-
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <button
-                  type="button"
-                  aria-label="مرتب‌سازی اخیر"
-                  title={`مرتب‌سازی اخیر · ${RECENT_SORTS.find((option) => option.id === recentsSort)?.label}`}
-                  className={cn(
-                    'recents-controls flex size-6 items-center justify-center rounded-md text-subtle transition-colors hover:bg-foreground/[0.05] hover:text-foreground',
-                    recentsSort !== 'recent' && 'text-foreground'
+                    'recents-header flex h-7 items-center gap-1 px-2',
+                    recentsOpen && 'recents-header-open'
                   )}
                 >
-                  <ArrowUpDown className="size-3.5" />
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent
-                align="end"
-                sideOffset={6}
-                className="w-40 p-1"
-                style={{ zIndex: CHROME_MENU_Z }}
-              >
-                {RECENT_SORTS.map((option) => (
-                  <DropdownMenuItem
-                    key={option.id}
-                    onSelect={() => setRecentsSort(option.id)}
-                  >
-                    <span className="flex-1">{option.label}</span>
-                    {recentsSort === option.id && <Check className="size-3.5" />}
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
+                  <h2 id="sidebar-recents-heading" className="min-w-0 flex-1">
+                    <button
+                      type="button"
+                      onClick={toggleRecents}
+                      aria-expanded={recentsExpanded}
+                      aria-controls="sidebar-recents-list"
+                      className="inline-flex max-w-full items-center gap-1 rounded-sm text-[11px] font-medium text-subtle transition-colors hover:text-foreground"
+                    >
+                      <span>اخیر</span>
+                      <ChevronDown
+                        className={cn(
+                          'recents-controls size-3.5 shrink-0 transition-transform duration-150',
+                          !recentsExpanded && 'rotate-90'
+                        )}
+                      />
+                    </button>
+                  </h2>
+                  <Tooltip content={recentsOpen ? 'بستن جستجوی اخیر' : 'جستجو در اخیر'} side="top">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRecentsExpanded(true);
+                        if (recentsOpen) closeRecentsSearch();
+                        else setRecentsOpen(true);
+                      }}
+                      aria-label={recentsOpen ? 'بستن جستجوی اخیر' : 'جستجو در اخیر'}
+                      aria-expanded={recentsOpen}
+                      className={cn(
+                        'recents-controls flex size-6 items-center justify-center rounded-[5px] text-subtle transition-colors hover:bg-foreground/[0.06] hover:text-foreground',
+                        recentsOpen && 'bg-foreground/[0.07] text-foreground'
+                      )}
+                    >
+                      <Search className="size-3.5" />
+                    </button>
+                  </Tooltip>
 
-          {recentsExpanded && (
-            <div id="sidebar-recents-list">
-          {recentsOpen && (
-            <div className="px-1 pb-1">
-              <div className="flex h-8 items-center gap-1.5 rounded-md bg-foreground/[0.05] px-2">
-                <Search className="size-3.5 shrink-0 text-subtle" />
-                <input
-                  autoFocus
-                  value={recentsQuery}
-                  onChange={(event) => setRecentsQuery(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Escape') closeRecentsSearch();
-                  }}
-                  placeholder="جستجو در اخیر"
-                  aria-label="جستجو در موارد اخیر"
-                  className="min-w-0 flex-1 bg-transparent text-[12px] text-foreground outline-none placeholder:text-subtle"
-                />
-                {recentsQuery && (
-                  <button
-                    type="button"
-                    onClick={() => setRecentsQuery('')}
-                    aria-label="پاک کردن جستجو"
-                    className="flex size-5 items-center justify-center rounded text-subtle hover:text-foreground"
-                  >
-                    <X className="size-3.5" />
-                  </button>
-                )}
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Tooltip
+                        content={`مرتب‌سازی اخیر · ${RECENT_SORTS.find((option) => option.id === recentsSort)?.label}`}
+                        side="top"
+                      >
+                        <button
+                          type="button"
+                          aria-label="مرتب‌سازی اخیر"
+                          className={cn(
+                            'recents-controls flex size-6 items-center justify-center rounded-[5px] text-subtle transition-colors hover:bg-foreground/[0.06] hover:text-foreground',
+                            recentsSort !== 'recent' && 'text-foreground'
+                          )}
+                        >
+                          <ArrowUpDown className="size-3.5" />
+                        </button>
+                      </Tooltip>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent
+                      align="end"
+                      sideOffset={6}
+                      className="w-40 p-1"
+                      style={{ zIndex: CHROME_MENU_Z }}
+                    >
+                      {RECENT_SORTS.map((option) => (
+                        <DropdownMenuItem
+                          key={option.id}
+                          onSelect={() => setRecentsSort(option.id)}
+                        >
+                          <span className="flex-1">{option.label}</span>
+                          {recentsSort === option.id && <Check className="size-3.5" />}
+                        </DropdownMenuItem>
+                      ))}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
+
+                <SmoothCollapse id="sidebar-recents-list" open={recentsExpanded}>
+                  <SmoothCollapse open={recentsOpen}>
+                    <div className="px-1 pb-1.5 pt-0.5">
+                      <div className="flex h-8 items-center gap-1.5 rounded-[7px] border border-border/60 bg-foreground/[0.04] px-2">
+                        <Search className="size-3.5 shrink-0 text-subtle" />
+                        <input
+                          value={recentsQuery}
+                          onChange={(event) => setRecentsQuery(event.target.value)}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Escape') closeRecentsSearch();
+                          }}
+                          placeholder="جستجو در اخیر"
+                          aria-label="جستجو در موارد اخیر"
+                          className="min-w-0 flex-1 bg-transparent text-[12px] text-foreground outline-none placeholder:text-subtle"
+                        />
+                        {recentsQuery && (
+                          <button
+                            type="button"
+                            onClick={() => setRecentsQuery('')}
+                            aria-label="پاک کردن جستجو"
+                            className="flex size-5 items-center justify-center rounded text-subtle hover:text-foreground"
+                          >
+                            <X className="size-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </SmoothCollapse>
+
+                  {recentsLoading ? (
+                    <div className="h-0" aria-hidden="true" />
+                  ) : visibleRecents.length === 0 ? (
+                    <p className="px-2 py-1 text-[12px] leading-5 text-subtle">
+                      {recentsQuery ? 'نتیجه‌ای پیدا نشد.' : 'هنوز چیزی برای نمایش نیست.'}
+                    </p>
+                  ) : (
+                    <div className="flex flex-col gap-0.5">{visibleRecents.map(renderRecentItem)}</div>
+                  )}
+                </SmoothCollapse>
               </div>
-            </div>
-          )}
-
-          {recentsLoading ? (
-            /* Local reads settle in a few milliseconds: stay quiet instead of
-               flashing placeholder rows on every start. */
-            <div className="h-0" aria-hidden="true" />
-          ) : visibleRecents.length === 0 ? (
-            <p className="px-2 py-1 text-[12px] leading-5 text-subtle">
-              {recentsQuery ? 'نتیجه‌ای پیدا نشد.' : 'هنوز چیزی برای نمایش نیست.'}
-            </p>
-          ) : (
-            <div className="flex flex-col">{visibleRecents.map(renderRecentItem)}</div>
-          )}
-            </div>
-          )}
+            );
+          })}
         </section>
       )}
 
@@ -1444,21 +1673,35 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       <div className={cn('mt-auto flex shrink-0 flex-col pt-3', compact && 'items-center')}>
         {compact && onOpenSearch && (
-          <button
-            type="button"
-            onClick={() => {
-              onOpenSearch();
-              onNavigate?.();
-            }}
-            title={`جستجو (${shortcutLabel('P')})`}
-            aria-label="جستجوی همه‌کاره"
-            aria-keyshortcuts={shortcutAria('P')}
-            className="group relative flex size-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-foreground/[0.04] hover:text-foreground"
-          >
-            <Search className="size-[18px]" />
-            <RailTip label={`جستجو (${shortcutLabel('P')})`} />
-          </button>
+          <Tooltip content="جستجو" shortcut={shortcutLabel('P')} side="left" sideOffset={10}>
+            <button
+              type="button"
+              onClick={() => {
+                onOpenSearch();
+                onNavigate?.();
+              }}
+              aria-label="جستجوی همه‌کاره"
+              aria-keyshortcuts={shortcutAria('P')}
+              className="group relative flex size-9 items-center justify-center rounded-[7px] text-muted-foreground transition-colors hover:bg-foreground/[0.055] hover:text-foreground"
+            >
+              <Search className="size-[17px]" />
+            </button>
+          </Tooltip>
         )}
+        {/* The phone drawer gets its own settings row: a menu inside the account
+            menu is two taps too deep for a full page of options. */}
+        <button
+          type="button"
+          onClick={() => {
+            onOpenSettings('main');
+            onNavigate?.();
+          }}
+          aria-label="تنظیمات"
+          className="mb-1 flex h-10 w-full items-center gap-2.5 rounded-[7px] px-2 text-right text-[13px] font-medium text-muted-foreground transition-colors hover:bg-foreground/[0.055] hover:text-foreground md:hidden"
+        >
+          <Settings className="size-4 shrink-0 opacity-80" />
+          <span className="flex-1">تنظیمات</span>
+        </button>
         <AccountMenu
           compact={compact}
           onOpenSettings={onOpenSettings}
@@ -1473,16 +1716,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   );
 };
 
-/** A quiet side tooltip for the collapsed icon rail. */
-const RailTip: React.FC<{ label: string }> = ({ label }) => (
-  <span
-    aria-hidden="true"
-    className="pointer-events-none absolute right-full top-1/2 z-50 mr-2 -translate-y-1/2 whitespace-nowrap rounded-md border border-border/60 bg-popover px-2.5 py-1 text-[12px] font-normal text-popover-foreground opacity-0 shadow-md transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100"
-  >
-    {label}
-  </span>
-);
-
 const SidebarNavItem: React.FC<{
   label: string;
   icon: LucideIcon;
@@ -1495,29 +1728,30 @@ const SidebarNavItem: React.FC<{
   const Glyph = active && activeIcon ? activeIcon : icon;
 
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-current={active ? 'page' : undefined}
-      aria-label={compact ? label : undefined}
-      className={cn(
-        'group relative flex h-9 w-full items-center rounded-md text-[13px] font-medium transition-colors',
-        compact ? 'justify-center' : 'gap-2.5 px-2.5',
-        active
-          ? 'bg-foreground/[0.06] text-foreground'
-          : 'text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground'
-      )}
-    >
-      <Glyph className="size-[18px] shrink-0" />
-      {!compact && <span className="min-w-0 flex-1 truncate text-right leading-5">{label}</span>}
-      {trailing &&
-        (compact ? (
-          <span className="absolute -top-1 -end-1">{trailing}</span>
-        ) : (
-          <span className="shrink-0">{trailing}</span>
-        ))}
-      {compact && <RailTip label={label} />}
-    </button>
+    <Tooltip content={label} side="left" sideOffset={10} disabled={!compact}>
+      <button
+        type="button"
+        onClick={onClick}
+        aria-current={active ? 'page' : undefined}
+        aria-label={compact ? label : undefined}
+        className={cn(
+          'group relative flex h-8 w-full items-center rounded-[7px] text-[13px] font-medium transition-colors',
+          compact ? 'justify-center' : 'gap-2 px-2',
+          active
+            ? 'bg-foreground/[0.065] text-foreground'
+            : 'text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground'
+        )}
+      >
+        <Glyph className="size-[16px] shrink-0" />
+        {!compact && <span className="min-w-0 flex-1 truncate text-right leading-5">{label}</span>}
+        {trailing &&
+          (compact ? (
+            <span className="absolute -top-1 -end-1">{trailing}</span>
+          ) : (
+            <span className="shrink-0">{trailing}</span>
+          ))}
+      </button>
+    </Tooltip>
   );
 };
 

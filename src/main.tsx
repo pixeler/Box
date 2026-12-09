@@ -6,6 +6,9 @@ import { FocusTimerProvider } from './components/focus/FocusTimerContext';
 import { AppErrorBoundary } from './components/shell/AppErrorBoundary';
 import { AuthProvider } from './lib/auth';
 import { afterFirstPaint, runWhenIdle } from './lib/idle';
+import { applyAppearance, getStoredAppearance } from './lib/appearance';
+
+applyAppearance(getStoredAppearance());
 
 const root = ReactDOM.createRoot(document.getElementById('root')!);
 

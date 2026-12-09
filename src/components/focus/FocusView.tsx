@@ -2,7 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   RiArrowDownSLine,
   RiCheckLine,
-  RiMusic2Line,
+  RiEqualizerLine,
+  RiHeadphoneLine,
   RiPauseLine,
   RiPlayLine,
   RiRestartLine,
@@ -14,8 +15,11 @@ import { taskRepo } from '@/repositories';
 import type { Task } from '@/types/models';
 import { toPersianDigits } from '@/lib/jalali';
 import { cn } from '@/lib/utils';
+import { PageHeader } from '@/components/shared/PageHeader';
 import { useFocusTimer } from './FocusTimerContext';
-import { AMBIENT_SOUNDS } from './ambientSounds';
+import { describeAmbientSelection } from './ambientSounds';
+import { AmbientSoundPicker } from './AmbientSoundPicker';
+import { Segmented } from '@/components/ui/segmented';
 import { FocusHistory } from './FocusHistory';
 import { formatCountdown, formatFocusDuration } from './format';
 
@@ -24,14 +28,41 @@ const PRESET_MINUTES = [15, 25, 45, 60];
 const formatClock = (date: Date): string =>
   `${toPersianDigits(date.getHours())}:${toPersianDigits(String(date.getMinutes()).padStart(2, '0'))}`;
 
+const SoundBars: React.FC<{ active?: boolean }> = ({ active = false }) => (
+  <span className="flex h-4 items-end gap-0.5" aria-hidden>
+    {[7, 13, 9, 15].map((height, index) => (
+      <span
+        key={index}
+        className={cn(
+          'w-0.5 rounded-full transition-colors',
+          active ? 'animate-pulse bg-emerald-500' : 'bg-muted-foreground/30'
+        )}
+        style={{
+          height,
+          animationDelay: active ? `${index * 110}ms` : undefined,
+        }}
+      />
+    ))}
+  </span>
+);
+
 /**
  * Focus / time tracking.
  *
- * Left: one pomodoro timer that can be pointed at any open task.
- * Right: the week's focus minutes and the individual sessions, so the section
- * works as a time tracker as well as a timer.
+ * The timer is the session's control surface: choose a task, choose a
+ * soundscape, start. Playback follows the timer exactly, so pausing focus
+ * pauses the room and resuming brings it back.
  */
-export const FocusView: React.FC = () => {
+interface FocusViewProps {
+  /** Incremented when the Windows taskbar asks for the sound picker. */
+  soundPickerRequest?: number;
+  onSoundPickerRequestHandled?: () => void;
+}
+
+export const FocusView: React.FC<FocusViewProps> = ({
+  soundPickerRequest = 0,
+  onSoundPickerRequestHandled,
+}) => {
   const {
     durationMinutes,
     remainingSeconds,
@@ -42,10 +73,9 @@ export const FocusView: React.FC = () => {
     recentSessions,
     elapsedMinutes,
     activeSoundId,
-    soundVolume,
+    soundOptions,
+    soundEnabled,
     isSoundPlaying,
-    selectSound,
-    setSoundVolume,
     toggleSoundPlay,
     setDurationMinutes,
     setRemainingSeconds,
@@ -57,13 +87,21 @@ export const FocusView: React.FC = () => {
   } = useFocusTimer();
 
   const [isDragging, setIsDragging] = useState(false);
+  const [soundPickerOpen, setSoundPickerOpen] = useState(false);
   const dialRef = useRef<SVGSVGElement | null>(null);
 
   const [tasks, setTasks] = useState<Task[]>([]);
-  const [openMenu, setOpenMenu] = useState<'task' | 'sound' | null>(null);
+  const [openMenu, setOpenMenu] = useState<'task' | null>(null);
   const menuRef = useRef<HTMLElement | null>(null);
 
   const isActive = timerState === 'running' || timerState === 'paused';
+  const hasSound = activeSoundId !== null;
+
+  useEffect(() => {
+    if (!soundPickerRequest) return;
+    setSoundPickerOpen(true);
+    onSoundPickerRequestHandled?.();
+  }, [soundPickerRequest, onSoundPickerRequestHandled]);
 
   useEffect(() => {
     taskRepo
@@ -85,7 +123,8 @@ export const FocusView: React.FC = () => {
     () => tasks.find((task) => task.id === selectedTaskId) || null,
     [tasks, selectedTaskId]
   );
-  const taskLabel = selectedTask?.title ?? (selectedTaskId ? selectedTaskTitle || 'کار انتخاب‌شده' : 'تمرکز آزاد');
+  const taskLabel =
+    selectedTask?.title ?? (selectedTaskId ? selectedTaskTitle || 'کار انتخاب‌شده' : 'تمرکز آزاد');
 
   const todayMinutes = useMemo(
     () => todayFocusSessions.reduce((sum, session) => sum + (session.duration_minutes || 0), 0),
@@ -200,142 +239,76 @@ export const FocusView: React.FC = () => {
       ? 'متوقف شده'
       : timerState === 'completed'
       ? 'تمام شد'
-      : null;
+      : 'آماده';
+
+  const statusClasses =
+    timerState === 'running'
+      ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+      : timerState === 'paused'
+      ? 'bg-amber-500/10 text-amber-700 dark:text-amber-300'
+      : timerState === 'completed'
+      ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+      : 'bg-foreground/[0.05] text-muted-foreground';
+
+  const dotClasses =
+    timerState === 'running'
+      ? 'bg-emerald-500 animate-pulse'
+      : timerState === 'paused'
+      ? 'bg-amber-500'
+      : timerState === 'completed'
+      ? 'bg-emerald-500'
+      : 'bg-foreground/25';
 
   return (
     <div dir="rtl" className="mx-auto w-full max-w-[1000px] px-4 pb-28 pt-3 font-sans sm:px-6">
-      <header className="flex flex-wrap items-center justify-between gap-2 px-1">
-        <div className="flex items-center gap-2">
-          <h1 className="text-[20px] font-semibold tracking-tight text-foreground">تمرکز</h1>
-          <span
-            className={cn(
-              'size-1.5 rounded-full transition-colors duration-300',
-              timerState === 'running'
-                ? 'animate-pulse bg-rose-500'
-                : timerState === 'paused'
-                ? 'bg-amber-500'
-                : timerState === 'completed'
-                ? 'bg-emerald-500'
-                : 'bg-foreground/20'
-            )}
-          />
-        </div>
-        <p className="text-[11.5px] text-muted-foreground">
-          امروز <span className="font-semibold text-foreground">{formatFocusDuration(todayMinutes)}</span>
-        </p>
-      </header>
+      <PageHeader
+        title="تمرکز"
+        description="یک بازهٔ آرام برای کار عمیق"
+        className="px-1 pt-5 sm:px-1 sm:pt-5"
+        actions={
+          <div className="text-left">
+            <p className="text-[11px] leading-4 text-muted-foreground">امروز</p>
+            <p className="mt-0.5 text-[13px] font-semibold tabular-nums text-foreground">
+              {formatFocusDuration(todayMinutes)}
+            </p>
+          </div>
+        }
+      />
 
-      <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,420px)_minmax(0,1fr)] xl:items-start">
+      <div className="mt-4 grid gap-4 px-1 xl:grid-cols-[minmax(0,420px)_minmax(0,1fr)] xl:items-start">
         {/* ── Timer ─────────────────────────────────────────────── */}
         <section
           ref={menuRef}
-          className="rounded-[26px] border border-border/70 bg-card p-4 shadow-[0_1px_2px_rgba(0,0,0,0.04)] sm:p-5"
+          className={cn(
+            'relative overflow-hidden rounded-[26px] border bg-card p-4 shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition-colors sm:p-5',
+            timerState === 'running'
+              ? 'border-emerald-500/20'
+              : timerState === 'paused'
+              ? 'border-amber-500/25'
+              : 'border-border/70'
+          )}
         >
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <p className="text-[12px] font-medium text-muted-foreground">
-                {isActive ? `تا ${endLabel}` : 'تایمر تمرکز'}
-              </p>
-              <p className="mt-0.5 truncate text-[15px] font-semibold text-foreground">
-                {timerState === 'completed' ? 'جلسه کامل شد 🎉' : formatFocusDuration(durationMinutes)}
-              </p>
-            </div>
+          {timerState === 'running' && (
+            <div className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-emerald-500/[0.06] to-transparent" />
+          )}
 
-            <div className="relative shrink-0">
-              <button
-                type="button"
-                onClick={() => setOpenMenu(openMenu === 'sound' ? null : 'sound')}
-                aria-label="صدای محیطی"
-                className={cn(
-                  'relative flex size-9 items-center justify-center rounded-full transition-colors',
-                  openMenu === 'sound' || (isSoundPlaying && activeSoundId !== 'none')
-                    ? 'bg-foreground/[0.07] text-foreground'
-                    : 'text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground'
-                )}
-              >
-                <RiMusic2Line className="size-[18px]" />
-                {isSoundPlaying && activeSoundId !== 'none' && (
-                  <span className="absolute bottom-1 end-1 size-1.5 rounded-full bg-emerald-500 ring-2 ring-card" />
-                )}
-              </button>
-
-              {openMenu === 'sound' && (
-                <div className="absolute end-0 top-full z-[126] mt-2 w-56 rounded-2xl border border-border/70 bg-popover/95 p-2 shadow-xl backdrop-blur-xl">
-                  <div className="mb-1 flex items-center justify-between border-b border-border/50 px-2 pb-1.5 text-[11px] text-muted-foreground">
-                    <span>صدای تمرکز</span>
-                    {isSoundPlaying && activeSoundId !== 'none' && (
-                      <span className="text-emerald-600 dark:text-emerald-400">در حال پخش</span>
-                    )}
-                  </div>
-
-                  <div className="flex flex-col">
-                    {AMBIENT_SOUNDS.map((sound) => {
-                      const isSelected = activeSoundId === sound.id;
-                      return (
-                        <button
-                          key={sound.id}
-                          type="button"
-                          onClick={() => {
-                            selectSound(sound.id);
-                            if (sound.id === 'none') setOpenMenu(null);
-                          }}
-                          className={cn(
-                            'flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-[12px] transition-colors',
-                            isSelected
-                              ? 'bg-foreground/[0.06] font-medium text-foreground'
-                              : 'text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground'
-                          )}
-                        >
-                          <span className="flex items-center gap-2">
-                            {sound.imageSrc ? (
-                              <img
-                                src={sound.imageSrc}
-                                alt=""
-                                className="size-5 shrink-0 rounded-md border border-border/40 object-cover"
-                              />
-                            ) : (
-                              <span className="flex size-5 shrink-0 items-center justify-center rounded-md bg-foreground/[0.06]">
-                                <RiVolumeMuteLine className="size-3.5" />
-                              </span>
-                            )}
-                            {sound.label}
-                          </span>
-                          {isSelected && <RiCheckLine className="size-3.5 shrink-0" />}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <div className="mt-1.5 flex items-center gap-2 border-t border-border/50 px-2 pt-1.5">
-                    <button
-                      type="button"
-                      onClick={toggleSoundPlay}
-                      className="text-muted-foreground transition-colors hover:text-foreground"
-                      title={isSoundPlaying ? 'توقف صدا' : 'پخش صدا'}
-                    >
-                      {isSoundPlaying ? (
-                        <RiVolumeUpLine className="size-3.5" />
-                      ) : (
-                        <RiVolumeMuteLine className="size-3.5" />
-                      )}
-                    </button>
-                    <input
-                      type="range"
-                      min="0"
-                      max="1"
-                      step="0.05"
-                      value={soundVolume}
-                      onChange={(event) => setSoundVolume(parseFloat(event.target.value))}
-                      className="h-1 w-full cursor-pointer appearance-none rounded-full bg-foreground/10 accent-foreground"
-                      aria-label="بلندی صدا"
-                    />
-                    <span className="w-7 shrink-0 text-center text-[10px] tabular-nums text-muted-foreground">
-                      {toPersianDigits(Math.round(soundVolume * 100))}٪
-                    </span>
-                  </div>
-                </div>
+          <div className="relative flex items-center justify-between gap-2">
+            <span
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10.5px] font-medium',
+                statusClasses
               )}
-            </div>
+            >
+              <span className={cn('size-1.5 rounded-full', dotClasses)} />
+              {statusLabel}
+            </span>
+            <span className="text-[10.5px] tabular-nums text-muted-foreground">
+              {isActive
+                ? `پایان تا ${endLabel}`
+                : timerState === 'completed'
+                ? 'جلسه ثبت شد'
+                : 'بدون شمارش'}
+            </span>
           </div>
 
           {/* Task the session is tracked against */}
@@ -412,8 +385,78 @@ export const FocusView: React.FC = () => {
             )}
           </div>
 
+          {/* Soundscape */}
+          <div className="mt-2 flex items-stretch gap-2">
+            <button
+              type="button"
+              onClick={() => setSoundPickerOpen(true)}
+              className="group flex min-w-0 flex-1 items-center gap-2.5 rounded-xl bg-foreground/[0.035] px-3 py-2 text-right transition-colors hover:bg-foreground/[0.06]"
+            >
+              <span
+                className={cn(
+                  'flex size-7 shrink-0 items-center justify-center rounded-lg transition-colors',
+                  hasSound && isSoundPlaying
+                    ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                    : 'bg-foreground/[0.05] text-muted-foreground group-hover:text-foreground'
+                )}
+              >
+                <RiHeadphoneLine className="size-4" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[10px] text-muted-foreground">صدای محیطی</span>
+                <span className="block truncate text-[12px] font-medium text-foreground">
+                  {hasSound
+                    ? describeAmbientSelection(activeSoundId, soundOptions)
+                    : 'یک صدا انتخاب کن'}
+                </span>
+              </span>
+              {isSoundPlaying ? (
+                <SoundBars active />
+              ) : (
+                <RiArrowDownSLine className="size-4 shrink-0 text-muted-foreground" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={toggleSoundPlay}
+              disabled={!hasSound}
+              title={
+                !hasSound
+                  ? 'اول یک صدا انتخاب کن'
+                  : isSoundPlaying
+                  ? 'قطع صدای تمرکز'
+                  : 'پخش صدای تمرکز'
+              }
+              aria-label={isSoundPlaying ? 'قطع صدای تمرکز' : 'پخش صدای تمرکز'}
+              className={cn(
+                'flex w-10 shrink-0 items-center justify-center rounded-xl transition-colors',
+                hasSound
+                  ? isSoundPlaying
+                    ? 'bg-emerald-500/10 text-emerald-600 hover:bg-emerald-500/15 dark:text-emerald-400'
+                    : 'bg-foreground/[0.04] text-muted-foreground hover:bg-foreground/[0.07] hover:text-foreground'
+                  : 'cursor-not-allowed bg-foreground/[0.025] text-muted-foreground/35'
+              )}
+            >
+              {isSoundPlaying ? (
+                <RiVolumeUpLine className="size-4" />
+              ) : (
+                <RiVolumeMuteLine className="size-4" />
+              )}
+            </button>
+          </div>
+
           {/* Dial */}
           <div className="relative mt-2 flex items-center justify-center">
+            <div
+              className={cn(
+                'pointer-events-none absolute size-[218px] rounded-full transition-colors duration-500',
+                timerState === 'running'
+                  ? 'bg-emerald-500/[0.035]'
+                  : timerState === 'paused'
+                  ? 'bg-amber-500/[0.04]'
+                  : 'bg-transparent'
+              )}
+            />
             <svg
               ref={dialRef}
               viewBox="0 0 280 280"
@@ -504,7 +547,19 @@ export const FocusView: React.FC = () => {
             </svg>
 
             <div className="pointer-events-none absolute inset-0 flex select-none flex-col items-center justify-center">
-              {timerState === 'idle' ? (
+              {timerState === 'completed' ? (
+                <>
+                  <span className="flex size-14 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                    <RiCheckLine className="size-8" />
+                  </span>
+                  <span className="mt-2 text-[13px] font-semibold text-foreground">
+                    جلسه کامل شد
+                  </span>
+                  <span className="mt-1 text-[10.5px] text-muted-foreground">
+                    {formatFocusDuration(durationMinutes)} تمرکز
+                  </span>
+                </>
+              ) : timerState === 'idle' ? (
                 <>
                   <span className="text-[52px] font-semibold leading-none tracking-tight text-foreground">
                     {toPersianDigits(durationMinutes)}
@@ -524,9 +579,7 @@ export const FocusView: React.FC = () => {
                       'mt-1.5 text-[11px] font-medium',
                       timerState === 'running'
                         ? 'text-rose-500 dark:text-rose-400'
-                        : timerState === 'paused'
-                        ? 'text-amber-500'
-                        : 'text-emerald-500'
+                        : 'text-amber-500'
                     )}
                   >
                     {statusLabel}
@@ -541,29 +594,20 @@ export const FocusView: React.FC = () => {
 
           {/* Duration presets (idle) */}
           {timerState === 'idle' && (
-            <div className="mt-1 flex items-center justify-center gap-1.5">
-              {PRESET_MINUTES.map((minutes) => {
-                const isSelected = durationMinutes === minutes;
-                return (
-                  <button
-                    key={minutes}
-                    type="button"
-                    onClick={() => {
-                      setDurationMinutes(minutes);
-                      setRemainingSeconds(minutes * 60);
-                    }}
-                    className={cn(
-                      'h-8 flex-1 rounded-full text-[11.5px] font-medium tabular-nums transition-colors',
-                      isSelected
-                        ? 'bg-foreground text-background'
-                        : 'bg-foreground/[0.05] text-muted-foreground hover:bg-foreground/[0.08] hover:text-foreground'
-                    )}
-                  >
-                    {toPersianDigits(minutes)}
-                  </button>
-                );
-              })}
-            </div>
+            <Segmented
+              ariaLabel="مدت تمرکز"
+              value={String(durationMinutes)}
+              onChange={(next) => {
+                const minutes = Number(next);
+                setDurationMinutes(minutes);
+                setRemainingSeconds(minutes * 60);
+              }}
+              className="mt-1 w-full [&>button]:flex-1"
+              items={PRESET_MINUTES.map((minutes) => ({
+                value: String(minutes),
+                label: toPersianDigits(minutes),
+              }))}
+            />
           )}
 
           {/* Controls */}
@@ -581,12 +625,17 @@ export const FocusView: React.FC = () => {
                   <button
                     type="button"
                     onClick={handlePauseResume}
-                    className="flex h-11 items-center justify-center gap-1.5 rounded-full bg-foreground text-[12.5px] font-semibold text-background transition-opacity hover:opacity-90"
+                    className={cn(
+                      'flex h-11 items-center justify-center gap-1.5 rounded-full text-[12.5px] font-semibold transition-opacity hover:opacity-90',
+                      timerState === 'running'
+                        ? 'bg-foreground text-background'
+                        : 'bg-emerald-600 text-white'
+                    )}
                   >
                     {timerState === 'running' ? (
                       <>
                         <RiPauseLine className="size-4" />
-                        توقف
+                        مکث
                       </>
                     ) : (
                       <>
@@ -613,22 +662,45 @@ export const FocusView: React.FC = () => {
               >
                 <RiPlayLine className="size-4" />
                 {timerState === 'completed'
-                  ? 'شروع دوباره'
+                  ? 'یک جلسهٔ دیگر'
                   : `شروع ${toPersianDigits(durationMinutes)} دقیقه‌ای`}
               </button>
             )}
           </div>
 
+          {timerState === 'paused' && (
+            <div className="mt-3 flex items-start gap-2 rounded-xl bg-amber-500/[0.08] px-3 py-2 text-[10.5px] leading-5 text-amber-700 dark:text-amber-300">
+              <RiPauseLine className="mt-0.5 size-3.5 shrink-0" />
+              <span>تمرکز و صدا متوقف شده‌اند. با «ادامه»، هر دو دوباره شروع می‌شوند.</span>
+            </div>
+          )}
+
           {isActive && (
-            <p className="mt-2 text-center text-[10.5px] text-muted-foreground/80">
-              {formatFocusDuration(elapsedMinutes)} از این جلسه گذشته است
-            </p>
+            <div className="mt-2 flex items-center justify-between gap-2 text-[10.5px] text-muted-foreground/80">
+              <span>{formatFocusDuration(elapsedMinutes)} از این جلسه گذشته است</span>
+              {hasSound && (
+                <span className="flex items-center gap-1.5">
+                  {isSoundPlaying ? (
+                    <>
+                      <RiEqualizerLine className="size-3.5 text-emerald-500" />
+                      صدا روشن
+                    </>
+                  ) : soundEnabled ? (
+                    'صدا آماده'
+                  ) : (
+                    'صدا خاموش'
+                  )}
+                </span>
+              )}
+            </div>
           )}
         </section>
 
         {/* ── History / time tracker ───────────────────────────── */}
         <FocusHistory sessions={recentSessions} />
       </div>
+
+      <AmbientSoundPicker open={soundPickerOpen} onOpenChange={setSoundPickerOpen} />
     </div>
   );
 };

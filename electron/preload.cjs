@@ -13,6 +13,12 @@ contextBridge.exposeInMainWorld('desktop', {
   },
   notify: (title, body) => ipcRenderer.send('app:notify', { title, body }),
   setFocusBadge: (dataUrl, label) => ipcRenderer.send('focus:badge', { dataUrl, label }),
+  setFocusHud: (state) => ipcRenderer.send('focus:hud', state),
+  onFocusCommand: (callback) => {
+    const handler = (_event, command) => callback(command);
+    ipcRenderer.on('focus:command', handler);
+    return () => ipcRenderer.removeListener('focus:command', handler);
+  },
   reload: () => ipcRenderer.send('window:reload'),
   toggleDevTools: () => ipcRenderer.send('window:toggle-devtools'),
   savePdfAsFile: (html, fileName) => ipcRenderer.invoke('note:save-pdf', { html, fileName }),

@@ -1,11 +1,14 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { Box, Note, Task } from '@/types/models';
 import { useNotebook } from './NotebookContext';
 import { NoteCard } from './NoteCard';
+import { NotesMasonry } from './NotesMasonry';
 import { FolderTile } from './FolderTile';
 import { MoveNoteModal } from './MoveNoteModal';
 import { CreateBoxSheet } from '@/components/boxes/CreateBoxSheet';
 import { BoxThumbnail } from '@/components/boxes/BoxThumbnail';
+import { BoxWorkspaceView } from '@/components/boxes/BoxWorkspaceView';
 import { ProjectHeader } from '@/components/project/ProjectHeader';
 import { ProjectTasks } from '@/components/project/ProjectTasks';
 import { ProjectBoard } from '@/components/project/ProjectBoard';
@@ -15,14 +18,25 @@ import { DeleteConfirmSheet } from '@/components/common/DeleteConfirmSheet';
 import { boxRepo, taskRepo } from '@/repositories';
 import { toast } from '@/lib/toast';
 import { toPersianDigits } from '@/lib/jalali';
+import { stripMarkdownForPreview } from '@/lib/markdown';
+import { formatNoteDate, getNoteColorPreset, NOTE_COLOR_PRESETS } from './noteTheme';
+import { NOTE_ICON_BY_ID } from './noteIconData';
+import { Tooltip } from '@/components/ui/tooltip';
+import { cn } from '@/lib/utils';
+import { useRoute } from '@/lib/router';
+import { getTagColor } from '@/components/tags/tagTheme';
+import { Segmented } from '@/components/ui/segmented';
+import { Chip } from '@/components/ui/chip';
 import {
   RiAddLine,
   RiArrowDownSLine,
-  RiArrowRightLine,
   RiCheckLine,
   RiDeleteBinLine,
   RiEditLine,
   RiFolderAddLine,
+  RiHashtag,
+  RiLayoutGridLine,
+  RiListCheck,
   RiMoreLine,
   RiPaletteLine,
   RiFolderOpenLine,
@@ -32,7 +46,9 @@ import {
   RiPushpinLine,
   RiPushpinFill,
   RiSortAsc,
+  RiStarLine,
   RiSunLine,
+  RiTimeLine,
 } from '@remixicon/react';
 import {
   ContextMenu,
@@ -44,7 +60,6 @@ import {
   ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from '@/components/ui/context-menu';
-import { NOTE_COLOR_PRESETS } from './noteTheme';
 import {
   createNoteTemplate,
   deleteNoteTemplate,
@@ -82,6 +97,8 @@ interface TrailItem {
 type NoteSort = 'newest' | 'oldest' | 'updated' | 'title';
 type FolderSort = 'newest' | 'title' | 'count';
 type NoteGroup = 'none' | 'folder' | 'date';
+type NoteViewMode = 'grid' | 'list';
+type ExplorerNoteTab = 'recent' | 'all' | 'pinned' | 'unfiled';
 
 const NOTE_SORT_OPTIONS: { value: NoteSort; label: string }[] = [
   { value: 'newest', label: 'تازه‌ترین' },
@@ -123,24 +140,15 @@ const ancestorTrail = (box: Box | null, boxesMap: Record<string, Box>): Box[] =>
   return chain;
 };
 
-const SectionHeading: React.FC<{ title: string; count: number }> = ({ title, count }) => (
-  <div className="flex items-baseline gap-1.5 px-0.5">
-    <h2 className="text-[12.5px] font-semibold text-foreground">{title}</h2>
-    {count > 0 && (
-      <span className="text-[10.5px] text-muted-foreground">{toPersianDigits(count)}</span>
-    )}
-  </div>
-);
-
-/** The last tile in every notes grid: one tap starts a note in this folder. */
+/** The last tile in every notes grid: one tap starts a note. */
 const NewNoteCard: React.FC<{ onClick: () => void }> = ({ onClick }) => (
   <button
     type="button"
     onClick={onClick}
     title="یادداشت جدید"
-    className="group flex aspect-[4/5] w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border/70 px-2 py-3 text-center outline-none transition-colors hover:border-border hover:bg-secondary/40 focus-visible:ring-2 focus-visible:ring-ring"
+    className="group flex min-h-[188px] w-full flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-border/70 px-2 py-4 text-center outline-none transition-colors hover:border-border hover:bg-secondary/40 focus-visible:ring-2 focus-visible:ring-ring"
   >
-    <span className="flex size-11 shrink-0 items-center justify-center rounded-full border border-border/60 text-muted-foreground transition-colors group-hover:border-foreground/30 group-hover:text-foreground">
+    <span className="flex size-10 shrink-0 items-center justify-center rounded-full border border-border/60 text-muted-foreground transition-colors group-hover:border-foreground/30 group-hover:text-foreground">
       <RiAddLine className="size-5" />
     </span>
     <span className="block w-full truncate text-[12.5px] font-medium leading-5 text-foreground">
@@ -150,6 +158,7 @@ const NewNoteCard: React.FC<{ onClick: () => void }> = ({ onClick }) => (
 );
 
 export const NotebookView: React.FC = () => {
+  const { route } = useRoute();
   const {
     notes,
     boxes,
@@ -157,8 +166,12 @@ export const NotebookView: React.FC = () => {
     currentFolderId,
     setCurrentFolderId,
     boxNotesCountMap,
+    editingNote,
     setEditingNote,
+    noteEditModalOpen,
     setNoteEditModalOpen,
+    openNoteInPeek,
+    openNoteInPage,
     createBoxOpen,
     setCreateBoxOpen,
     boxToEdit,
@@ -173,12 +186,60 @@ export const NotebookView: React.FC = () => {
     handleDropOnBox,
   } = useNotebook();
 
-  const [dragOverBoxId, setDragOverBoxId] = useState<string | null>(null);
+  const [dragOverBoxId, setDragOverBoxId] = useState<string | null | 'root'>(null);
   const [moveNoteModalOpen, setMoveNoteModalOpen] = useState(false);
   const [noteToMove, setNoteToMove] = useState<Note | null>(null);
   const [boxToDelete, setBoxToDelete] = useState<Box | null>(null);
   const [templatesMenuOpen, setTemplatesMenuOpen] = useState(false);
   const [templates, setTemplates] = useState<NoteTemplate[]>([]);
+  const [inlineFolderOpen, setInlineFolderOpen] = useState(false);
+  const [inlineFolderName, setInlineFolderName] = useState('');
+  const [inlineFolderBusy, setInlineFolderBusy] = useState(false);
+  const inlineFolderInputRef = useRef<HTMLInputElement | null>(null);
+  const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
+
+  useEffect(() => {
+    const syncSlot = () => setHeaderSlot(document.getElementById('app-header-slot'));
+    syncSlot();
+    window.addEventListener('resize', syncSlot);
+    return () => window.removeEventListener('resize', syncSlot);
+  }, []);
+
+  useEffect(() => {
+    setInlineFolderOpen(false);
+    setInlineFolderName('');
+  }, [currentFolderId]);
+
+  const startInlineFolder = () => {
+    setInlineFolderOpen(true);
+    setInlineFolderName('');
+    window.setTimeout(() => inlineFolderInputRef.current?.focus(), 20);
+  };
+
+  const submitInlineFolder = async () => {
+    const title = inlineFolderName.trim();
+    if (!title) {
+      setInlineFolderOpen(false);
+      return;
+    }
+    if (inlineFolderBusy) return;
+    setInlineFolderBusy(true);
+    try {
+      await boxRepo.create({
+        parent_id: currentBox?.id ?? null,
+        title,
+        image: 'Box 1.png',
+      });
+      setInlineFolderOpen(false);
+      setInlineFolderName('');
+      await loadData();
+    } catch (err) {
+      console.error('Failed to create folder:', err);
+      toast.show('ساخت پوشه انجام نشد');
+    } finally {
+      setInlineFolderBusy(false);
+    }
+  };
 
   // A project page keeps the notes experience and adds two tabs of its own.
   const [projectTab, setProjectTab] = useState<'notes' | 'tasks' | 'board'>('notes');
@@ -196,6 +257,36 @@ export const NotebookView: React.FC = () => {
   const [noteGroup, setNoteGroup] = useState<NoteGroup>(() =>
     readStored('notebook.noteGroup', ['none', 'folder', 'date'], 'none')
   );
+
+  const [viewMode, setViewMode] = useState<NoteViewMode>(() =>
+    readStored('notebook.viewMode', ['grid', 'list'], 'grid')
+  );
+
+  const [foldersExpanded, setFoldersExpanded] = useState(true);
+  const [notesExpanded, setNotesExpanded] = useState(true);
+  const [selectedTagId, setSelectedTagId] = useState<string | null>(null);
+  const [explorerTab, setExplorerTab] = useState<ExplorerNoteTab>(() =>
+    readStored('notebook.explorerTab', ['recent', 'all', 'pinned', 'unfiled'], 'all')
+  );
+
+  const changeExplorerTab = (tab: ExplorerNoteTab) => {
+    setExplorerTab(tab);
+    setNotesExpanded(true);
+    try {
+      window.localStorage.setItem('notebook.explorerTab', tab);
+    } catch {
+      // storage unavailable
+    }
+  };
+
+  const changeViewMode = (value: NoteViewMode) => {
+    setViewMode(value);
+    try {
+      window.localStorage.setItem('notebook.viewMode', value);
+    } catch {
+      // storage unavailable
+    }
+  };
 
   const changeNoteSort = (value: NoteSort) => {
     setNoteSort(value);
@@ -245,6 +336,22 @@ export const NotebookView: React.FC = () => {
   const folderBoxes = currentFolderId === null ? rootBoxes : currentSubBoxes;
 
   const isProject = Boolean(currentBox?.kind && currentBox.kind !== 'folder');
+  const isBoxesView = route.section === 'boxes' || Boolean(currentBox);
+  /** An open box draws its own title and actions, so the page header steps aside. */
+  const isInsideBox = Boolean(currentBox);
+
+  /** Tags actually used by notes, ordered by frequency, for the flat Notes filter bar. */
+  const availableNoteTags = useMemo(() => {
+    const counts = new Map<string, number>();
+    notes.forEach((n) => {
+      (n.tag_ids || []).forEach((id) => {
+        if (tagsMap[id]) counts.set(id, (counts.get(id) || 0) + 1);
+      });
+    });
+    return [...counts.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .map(([id, count]) => ({ tag: tagsMap[id], count }));
+  }, [notes, tagsMap]);
 
   const reloadProjectTasks = useCallback(async () => {
     try {
@@ -298,17 +405,19 @@ export const NotebookView: React.FC = () => {
     }
     if (currentBox) {
       return [
-        { id: null, title: 'یادداشت‌ها' },
+        { id: null, title: 'باکس‌ها' },
         ...ancestorTrail(currentBox, boxesMap).map((b) => ({ id: b.id, title: b.title })),
         { id: currentBox.id, title: currentBox.title },
       ];
     }
+    if (route.section === 'boxes') {
+      return [{ id: null, title: 'باکس‌ها' }];
+    }
     return [{ id: null, title: 'یادداشت‌ها' }];
-  }, [currentFolderId, currentBox, boxesMap]);
+  }, [currentFolderId, currentBox, boxesMap, route.section]);
 
   /** The page title and its ancestor path, mirroring the Today view header. */
   const currentTitle = trail[trail.length - 1].title;
-  const ancestorTrailItems = trail.slice(0, -1);
 
   /**
    * Item count per folder: the notes directly inside it plus its subfolders,
@@ -342,21 +451,47 @@ export const NotebookView: React.FC = () => {
     return list;
   }, [folderBoxes, folderSort, boxItemCountMap]);
 
-  // Root (null): only notes without a folder. 'all_notes': every note.
-  // Folder: only the notes inside it.
   const displayedNotes = useMemo(() => {
-    let result: Note[] = [];
-    if (currentFolderId === null) {
-      result = notes.filter((n) => !n.box_id);
+    let base: Note[] = [];
+    if (!isBoxesView) {
+      base = [...notes];
+      if (selectedTagId) {
+        base = base.filter((n) => (n.tag_ids || []).includes(selectedTagId));
+      }
+      if (explorerTab === 'pinned') {
+        base = base.filter((n) => Boolean(n.pinned));
+      } else if (explorerTab === 'unfiled') {
+        base = base.filter((n) => !(n.tag_ids && n.tag_ids.length > 0));
+      }
     } else if (currentFolderId === 'all_notes') {
-      result = [...notes];
+      base = [...notes];
+    } else if (currentFolderId === null) {
+      if (explorerTab === 'unfiled') {
+        base = notes.filter((n) => !n.box_id);
+      } else if (explorerTab === 'pinned') {
+        base = notes.filter((n) => Boolean(n.pinned));
+      } else {
+        base = [...notes];
+      }
     } else {
-      result = notes.filter((n) => n.box_id === currentFolderId);
+      base = notes.filter((n) => n.box_id === currentFolderId);
+      if (explorerTab === 'pinned') {
+        base = base.filter((n) => Boolean(n.pinned));
+      }
     }
 
     const time = (iso?: string) => (iso ? new Date(iso).getTime() : 0);
 
-    result.sort((a, b) => {
+    if (explorerTab === 'recent' && currentFolderId !== 'all_notes' && !selectedTagId) {
+      return [...base]
+        .sort(
+          (a, b) =>
+            time(b.updated_at || b.created_at) - time(a.updated_at || a.created_at)
+        )
+        .slice(0, 12);
+    }
+
+    base.sort((a, b) => {
       if (a.pinned && !b.pinned) return -1;
       if (!a.pinned && b.pinned) return 1;
 
@@ -371,8 +506,8 @@ export const NotebookView: React.FC = () => {
           return time(b.created_at) - time(a.created_at);
       }
     });
-    return result;
-  }, [notes, currentFolderId, noteSort]);
+    return base;
+  }, [notes, currentFolderId, explorerTab, noteSort, isBoxesView, selectedTagId]);
 
   /** The same notes, split into explorer-like groups in the chosen order. */
   const groupedNotes = useMemo(() => {
@@ -424,35 +559,47 @@ export const NotebookView: React.FC = () => {
       .filter((group) => group.notes.length > 0);
   }, [displayedNotes, noteGroup, boxesMap]);
 
-  /** The newest notes anywhere, for the overview on the first page. */
-  const latestNotes = useMemo(
-    () =>
-      [...notes]
-        .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
-        .slice(0, 4),
-    [notes]
-  );
-
-  const goUp = () => {
-    if (currentFolderId === null) return;
-    if (currentFolderId === 'all_notes') {
-      setCurrentFolderId(null);
-      return;
-    }
-    setCurrentFolderId(currentBox?.parent_id ?? null);
-  };
-
-  const folderTitleForCount = (id: string) => {
+  const folderCountLabel = (id: string) => {
     const count = boxItemCountMap[id] || 0;
-    return count === 0 ? 'خالی' : `${toPersianDigits(count)} مورد`;
+    return count > 0 ? toPersianDigits(count) : '';
   };
 
-  const handleDropNoteOnBox = (e: React.DragEvent, boxId: string) => {
+  const isDescendantOrSelf = (folderId: string, candidateParentId: string | null): boolean => {
+    if (!candidateParentId) return false;
+    let cursor: string | null | undefined = candidateParentId;
+    const seen = new Set<string>();
+    while (cursor && !seen.has(cursor)) {
+      if (cursor === folderId) return true;
+      seen.add(cursor);
+      cursor = boxesMap[cursor]?.parent_id ?? null;
+    }
+    return false;
+  };
+
+  const handleDropItemOnBox = async (e: React.DragEvent, targetBoxId: string | null) => {
     e.preventDefault();
     setDragOverBoxId(null);
+
+    const folderId = e.dataTransfer.getData('text/folder-id');
+    if (folderId) {
+      if (isDescendantOrSelf(folderId, targetBoxId)) return;
+      const folder = boxesMap[folderId];
+      if (!folder || (folder.parent_id ?? null) === targetBoxId) return;
+      try {
+        await boxRepo.update(folderId, { parent_id: targetBoxId });
+        const targetTitle = targetBoxId ? boxesMap[targetBoxId]?.title || 'پوشه' : 'ریشه';
+        toast.show(`«${folder.title}» به «${targetTitle}» منتقل شد`);
+        await loadData();
+      } catch (err) {
+        console.error('Failed to move folder:', err);
+        toast.show('جابه‌جایی پوشه انجام نشد');
+      }
+      return;
+    }
+
     const noteId =
-      e.dataTransfer.getData('text/plain') || e.dataTransfer.getData('text/note-id');
-    if (noteId) handleDropOnBox(noteId, boxId);
+      e.dataTransfer.getData('text/note-id') || e.dataTransfer.getData('text/plain');
+    if (noteId) await handleDropOnBox(noteId, targetBoxId);
   };
 
   // Note actions
@@ -612,49 +759,124 @@ export const NotebookView: React.FC = () => {
     }
   };
 
-  const renderNoteCard = (note: Note, index: number) => {
+  const renderNoteItem = (note: Note, index: number) => {
     const noteBox = note.box_id ? boxesMap[note.box_id] : null;
+    const title = note.title?.trim() || 'بدون عنوان';
+    const rawBody = note.body?.trim() || note.description?.trim() || '';
+    const cleanPreview = stripMarkdownForPreview(
+      rawBody.startsWith(title) ? rawBody.slice(title.length).trim() : rawBody
+    );
+    const NoteIcon = note.icon ? NOTE_ICON_BY_ID[note.icon]?.Icon || null : null;
+    const hasCustomColor = Boolean(note.color && note.color !== 'default');
+    const preset = hasCustomColor ? getNoteColorPreset(note.color, index) : null;
 
     return (
       <ContextMenu key={note.id}>
         <ContextMenuTrigger asChild>
-          <div className="min-w-0" onContextMenu={(e) => e.stopPropagation()}>
-            <NoteCard
-              note={note}
-              index={index}
-              box={noteBox}
-              showBoxPath={!currentBox}
-              tagsMap={tagsMap}
-              onClick={() => {
-                setEditingNote(note);
-                setNoteEditModalOpen(true);
-              }}
-              onEdit={() => {
-                setEditingNote(note);
-                setNoteEditModalOpen(true);
-              }}
-              onDelete={() => handleDeleteNote(note)}
-              onDuplicate={() => handleDuplicateNote(note)}
-              onTogglePin={() => handleTogglePin(note)}
-              onMoveToBox={() => {
-                setNoteToMove(note);
-                setMoveNoteModalOpen(true);
-              }}
-              onChangeColor={(colorId) => handleChangeNoteColor(note, colorId)}
-            />
+          <div
+            className="min-w-0"
+            onContextMenu={(e) => e.stopPropagation()}
+          >
+            {viewMode === 'list' ? (
+              <div
+                role="button"
+                tabIndex={0}
+                draggable
+                onDragStart={(e) => {
+                  e.dataTransfer.setData('text/plain', note.id);
+                  e.dataTransfer.setData('text/note-id', note.id);
+                  e.dataTransfer.effectAllowed = 'move';
+                }}
+                onClick={() => openNoteInPeek(note)}
+                onKeyDown={(e) => {
+                  if (e.target !== e.currentTarget) return;
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    openNoteInPeek(note);
+                  }
+                }}
+                className={cn(
+                  'note-list-row group/noterow flex w-full cursor-pointer items-center gap-3 rounded-[14px] border px-3.5 py-2.5 text-right outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
+                  editingNote?.id === note.id && noteEditModalOpen
+                    ? 'border-foreground/35 bg-secondary/55'
+                    : 'border-border/50 bg-card hover:border-border hover:bg-secondary/45'
+                )}
+              >
+                <span className="flex size-8 shrink-0 items-center justify-center rounded-[9px] bg-secondary/55 text-muted-foreground">
+                  {NoteIcon ? (
+                    <NoteIcon className="size-4" />
+                  ) : (
+                    <span
+                      className="size-2 rounded-full"
+                      style={{
+                        backgroundColor: preset?.dot || 'hsl(var(--muted-foreground) / 0.55)',
+                      }}
+                    />
+                  )}
+                </span>
+
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    {note.pinned && (
+                      <RiPushpinFill className="size-3 shrink-0 text-primary" />
+                    )}
+                    <p className="truncate text-[13px] font-medium text-foreground">{title}</p>
+                  </div>
+                  {cleanPreview && (
+                    <p className="mt-0.5 truncate text-[11.5px] text-muted-foreground">
+                      {cleanPreview}
+                    </p>
+                  )}
+                </div>
+
+                {!currentBox && noteBox && (
+                  <span className="hidden shrink-0 items-center gap-1 rounded-full bg-secondary/60 px-2 py-0.5 text-[10.5px] text-muted-foreground sm:inline-flex">
+                    <BoxThumbnail box={noteBox} size="xs" />
+                    <span className="max-w-[90px] truncate">{noteBox.title}</span>
+                  </span>
+                )}
+
+                <span className="shrink-0 text-[11px] tabular-nums text-subtle">
+                  {formatNoteDate(note.updated_at || note.created_at)}
+                </span>
+              </div>
+            ) : (
+              <NoteCard
+                note={note}
+                index={index}
+                box={noteBox}
+                showBoxPath={!currentBox}
+                selected={editingNote?.id === note.id && noteEditModalOpen}
+                tagsMap={tagsMap}
+                onClick={() => openNoteInPeek(note)}
+                onEdit={() => openNoteInPage(note)}
+                onDelete={() => handleDeleteNote(note)}
+                onDuplicate={() => handleDuplicateNote(note)}
+                onTogglePin={() => handleTogglePin(note)}
+                onMoveToBox={() => {
+                  setNoteToMove(note);
+                  setMoveNoteModalOpen(true);
+                }}
+                onChangeColor={(colorId) => handleChangeNoteColor(note, colorId)}
+              />
+            )}
           </div>
         </ContextMenuTrigger>
 
         <ContextMenuContent className="w-52">
           <ContextMenuItem
             className={noteMenuItemClass}
-            onClick={() => {
-              setEditingNote(note);
-              setNoteEditModalOpen(true);
-            }}
+            onClick={() => openNoteInPeek(note)}
           >
             <RiEditLine className="size-3.5 text-muted-foreground" />
-            <span>باز کردن</span>
+            <span>باز کردن در پنل کناری</span>
+          </ContextMenuItem>
+          <ContextMenuItem
+            className={noteMenuItemClass}
+            onClick={() => openNoteInPage(note)}
+          >
+            <RiFileTextLine className="size-3.5 text-muted-foreground" />
+            <span>باز کردن تمام‌صفحه</span>
           </ContextMenuItem>
 
           <ContextMenuItem className={noteMenuItemClass} onClick={() => handleTogglePin(note)}>
@@ -721,114 +943,181 @@ export const NotebookView: React.FC = () => {
     );
   };
 
+  const explorerBreadcrumb = (
+    <nav
+      aria-label="مسیر پوشه"
+      className="desktop-no-drag flex min-w-0 items-center gap-0.5 overflow-x-auto text-[12px] no-scrollbar"
+    >
+      {trail.map((item, idx) => {
+        const isLast = idx === trail.length - 1;
+        const targetId = item.id === 'all_notes' ? null : item.id;
+        const dropKey = targetId ?? 'root';
+        return (
+          <React.Fragment key={item.id ?? 'root'}>
+            {idx > 0 && (
+              <span aria-hidden="true" className="shrink-0 text-muted-foreground/40">
+                ‹
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => setCurrentFolderId(item.id)}
+              onDragOver={(e) => {
+                if (item.id === 'all_notes') return;
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'move';
+                setDragOverBoxId(dropKey);
+              }}
+              onDragLeave={() => setDragOverBoxId(null)}
+              onDrop={(e) => {
+                if (item.id === 'all_notes') return;
+                void handleDropItemOnBox(e, targetId);
+              }}
+              title={item.title}
+              className={cn(
+                'inline-flex max-w-[160px] shrink-0 items-center gap-1 truncate rounded-full px-2 py-0.5 transition-colors',
+                isLast
+                  ? 'font-medium text-foreground'
+                  : 'text-muted-foreground hover:bg-secondary/70 hover:text-foreground',
+                dragOverBoxId === dropKey && 'bg-primary/20 text-foreground ring-1 ring-primary/50'
+              )}
+            >
+              <span className="truncate">{item.title}</span>
+            </button>
+          </React.Fragment>
+        );
+      })}
+
+      <DropdownMenu>
+        <Tooltip content={currentBox ? 'گزینه‌های این پوشه' : 'گزینه‌ها'} side="bottom">
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              aria-label={currentBox ? 'گزینه‌های این پوشه' : 'گزینه‌های یادداشت‌ها'}
+              className="flex size-6 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none transition-colors hover:bg-secondary/80 hover:text-foreground"
+            >
+              <RiArrowDownSLine className="size-3.5" />
+            </button>
+          </DropdownMenuTrigger>
+        </Tooltip>
+        <DropdownMenuContent align="start" sideOffset={6} className={noteMenuContentClass} style={{ zIndex: 700 }}>
+          <DropdownMenuItem className={noteMenuItemClass} onClick={handleCreateNewNote}>
+            <RiAddLine className="size-3.5 text-muted-foreground" />
+            <span>یادداشت جدید</span>
+          </DropdownMenuItem>
+          {currentFolderId !== 'all_notes' && (
+            <DropdownMenuItem className={noteMenuItemClass} onClick={startInlineFolder}>
+              <RiFolderAddLine className="size-3.5 text-muted-foreground" />
+              <span>{currentBox ? 'زیرپوشه جدید' : 'پوشه جدید'}</span>
+            </DropdownMenuItem>
+          )}
+          {currentBox && (
+            <>
+              <DropdownMenuItem
+                className={noteMenuItemClass}
+                onClick={() => {
+                  setBoxToEdit(currentBox);
+                  setCreateBoxOpen(true);
+                }}
+              >
+                <RiEditLine className="size-3.5 text-muted-foreground" />
+                <span>تغییر نام و ظاهر</span>
+              </DropdownMenuItem>
+              <DropdownMenuSeparator className={noteMenuSeparatorClass} />
+              <DropdownMenuItem
+                className={`${noteMenuItemClass} ${noteMenuDangerClass}`}
+                onClick={() => setBoxToDelete(currentBox)}
+              >
+                <RiDeleteBinLine className="size-3.5" />
+                <span>حذف پوشه</span>
+              </DropdownMenuItem>
+            </>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </nav>
+  );
+
   return (
     <div
       className="flex h-full w-full select-none overflow-hidden font-sans text-foreground"
       dir="rtl"
     >
+      {headerSlot && !noteEditModalOpen && createPortal(explorerBreadcrumb, headerSlot)}
+
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        {/* PAGE HEADER: the same title treatment as the Today view */}
-      <div className="w-full shrink-0 px-5 pt-10 sm:px-6 sm:pt-12">
-        <div className="flex items-center gap-1.5 sm:gap-2">
-          {currentFolderId !== null && (
-            <button
-              type="button"
-              onClick={goUp}
-              aria-label="بازگشت به پوشه بالاتر"
-              title="بازگشت به پوشه بالاتر"
-              className="flex size-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground outline-none transition-colors hover:bg-foreground/[0.05] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring sm:size-10"
-            >
-              <RiArrowRightLine className="size-[22px] sm:size-[24px]" />
-            </button>
-          )}
+        {/* Inside a box the box itself owns the title and its actions, so the
+            page keeps only the breadcrumb and its own toolbars stay for the
+            notes gallery and the boxes root. */}
+      {currentBox && (
+        <div className="w-full shrink-0 px-5 pt-6 sm:px-6">{explorerBreadcrumb}</div>
+      )}
 
-          {!isProject && (
-            <h1 className="truncate font-darvish text-[22px] font-semibold leading-8 tracking-normal text-foreground sm:text-[24px]">
-              {currentTitle}
-            </h1>
-          )}
-        </div>
-
-        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 select-none">
-          <div className="flex min-w-[12rem] flex-1 flex-wrap items-center gap-x-1.5 gap-y-1 text-[12.5px] leading-6 text-subtle">
-            <span className="tabular-nums">
-              {toPersianDigits(displayedNotes.length)} یادداشت
-            </span>
-            {ancestorTrailItems.map((item) => (
-              <React.Fragment key={item.id ?? 'root'}>
-                <span aria-hidden="true" className="text-muted-foreground/30">
-                  ‹
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setCurrentFolderId(item.id)}
-                  title={item.title}
-                  className="max-w-[160px] truncate rounded px-0.5 transition-colors hover:text-foreground"
-                >
-                  {item.title}
-                </button>
-              </React.Fragment>
-            ))}
+        {/* EXPLORER HEADER: Woday-style page title + view/sort/add controls */}
+      {!isInsideBox && (
+      <div className="w-full shrink-0 px-5 pt-8 sm:px-6 sm:pt-10">
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex min-w-0 items-center gap-2 sm:flex-1">
+            {!isBoxesView ? (
+              <h1 className="truncate font-darvish text-[22px] font-semibold leading-8 tracking-normal text-foreground sm:text-[24px]">
+                یادداشت‌ها
+              </h1>
+            ) : !headerSlot ? (
+              explorerBreadcrumb
+            ) : (
+              <h1 className="truncate font-darvish text-[22px] font-semibold leading-8 tracking-normal text-foreground sm:text-[24px]">
+                {currentBox ? currentBox.title : 'باکس‌ها'}
+              </h1>
+            )}
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5">
-          {currentBox ? (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
+          <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+            {isBoxesView && currentFolderId !== 'all_notes' && (
+              <Tooltip content={currentBox ? 'ساخت زیرباکس' : 'ساخت باکس'} side="bottom">
                 <button
                   type="button"
-                  aria-label="گزینه‌های این پوشه"
-                  title="گزینه‌های این پوشه"
-                  className="flex size-8 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-foreground/[0.05] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <RiMoreLine className="size-[18px]" />
-                </button>
-              </DropdownMenuTrigger>
-
-              <DropdownMenuContent align="end" sideOffset={6} className={noteMenuContentClass}>
-                <DropdownMenuItem
-                  className={noteMenuItemClass}
-                  onClick={() => handleOpenCreateBox(currentBox.id)}
+                  onClick={startInlineFolder}
+                  className="flex h-8 items-center gap-1.5 rounded-full bg-secondary/70 px-3 text-[12px] font-medium text-foreground outline-none transition-colors hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <RiFolderAddLine className="size-3.5 text-muted-foreground" />
-                  <span>زیرپوشه جدید</span>
-                </DropdownMenuItem>
+                  <span>باکس جدید</span>
+                </button>
+              </Tooltip>
+            )}
 
-                <DropdownMenuItem
-                  className={noteMenuItemClass}
-                  onClick={() => {
-                    setBoxToEdit(currentBox);
-                    setCreateBoxOpen(true);
-                  }}
-                >
-                  <RiEditLine className="size-3.5 text-muted-foreground" />
-                  <span>تغییر نام و ظاهر</span>
-                </DropdownMenuItem>
+            {/* Grid / List switcher */}
+            <Segmented
+              ariaLabel="نحوه نمایش یادداشت‌ها"
+              value={viewMode}
+              onChange={changeViewMode}
+              items={[
+                {
+                  value: 'grid',
+                  icon: RiLayoutGridLine,
+                  ariaLabel: 'نمایش کارتی',
+                  title: 'نمایش کارتی',
+                },
+                {
+                  value: 'list',
+                  icon: RiListCheck,
+                  ariaLabel: 'نمایش فهرستی',
+                  title: 'نمایش فهرستی',
+                },
+              ]}
+            />
 
-                <DropdownMenuSeparator className={noteMenuSeparatorClass} />
-
-                <DropdownMenuItem
-                  className={`${noteMenuItemClass} ${noteMenuDangerClass}`}
-                  onClick={() => setBoxToDelete(currentBox)}
-                >
-                  <RiDeleteBinLine className="size-3.5" />
-                  <span>حذف پوشه</span>
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          ) : null}
-
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button
-                type="button"
-                aria-label="مرتب‌سازی"
-                title="مرتب‌سازی"
-                className="flex size-8 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-foreground/[0.05] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <RiSortAsc className="size-[18px]" />
-              </button>
-            </DropdownMenuTrigger>
+            <DropdownMenu>
+              <Tooltip content="مرتب‌سازی و گروه‌بندی" side="bottom">
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    aria-label="مرتب‌سازی"
+                    className="flex size-8 items-center justify-center rounded-full bg-secondary/70 text-muted-foreground outline-none transition-colors hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <RiSortAsc className="size-4" />
+                  </button>
+                </DropdownMenuTrigger>
+              </Tooltip>
 
             <DropdownMenuContent align="end" sideOffset={6} className={noteMenuContentClass}>
               <div className="px-2 pb-1 pt-0.5 text-[10px] font-medium text-muted-foreground">
@@ -887,15 +1176,15 @@ export const NotebookView: React.FC = () => {
 
           {/* One control for a new note: the note itself, or the templates it
               can start from — managed right here, as in Notion. */}
-          <div className="flex h-8 items-stretch overflow-hidden rounded-md border border-border/70">
+          <div className="flex h-8 items-stretch overflow-hidden rounded-full bg-secondary/70">
             <button
               type="button"
               onClick={handleCreateNewNote}
               aria-label="یادداشت جدید"
               title="یادداشت جدید"
-              className="flex items-center gap-1.5 px-3 text-[12.5px] font-medium text-foreground outline-none transition-colors hover:bg-foreground/[0.05] focus-visible:ring-2 focus-visible:ring-ring"
+              className="flex items-center gap-1.5 px-3 text-[12px] font-medium text-foreground outline-none transition-colors hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <RiAddLine className="size-4" />
+              <RiAddLine className="size-3.5 text-muted-foreground" />
               <span>یادداشت</span>
             </button>
 
@@ -905,7 +1194,7 @@ export const NotebookView: React.FC = () => {
                   type="button"
                   aria-label="ساخت یادداشت از تمپلیت"
                   title="تمپلیت‌ها"
-                  className="flex w-6 items-center justify-center border-s border-border/70 text-muted-foreground outline-none transition-colors hover:bg-foreground/[0.05] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                  className="flex w-7 items-center justify-center border-s border-border/60 text-muted-foreground outline-none transition-colors hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <RiArrowDownSLine className="size-3.5" />
                 </button>
@@ -1043,6 +1332,7 @@ export const NotebookView: React.FC = () => {
           </div>
         </div>
       </div>
+      )}
 
       {/* PROJECT: the notes page, plus its own progress, tasks and board. */}
       {isProject && currentBox && (
@@ -1094,7 +1384,25 @@ export const NotebookView: React.FC = () => {
         <ContextMenuTrigger asChild>
           <div className="min-h-0 flex-1 overflow-y-auto no-scrollbar" data-note-scroll>
         <div className="mx-auto flex w-full flex-col gap-6 px-5 pb-24 pt-6 sm:px-6 sm:pb-10">
-          {isProject && currentBox && projectTab !== 'notes' ? (
+          {currentBox && !isProject ? (
+            <BoxWorkspaceView
+              box={currentBox}
+              allBoxes={boxes}
+              notes={notes}
+              tagsMap={tagsMap}
+              onOpenNote={(note) => openNoteInPeek(note)}
+              onOpenTask={(task) => setProjectTaskToEdit(task)}
+              onOpenBox={(boxId) => setCurrentFolderId(boxId)}
+              onCreateNoteInBox={() => void handleCreateNewNote()}
+              onCreateSubBox={(parentId) => handleOpenCreateBox(parentId)}
+              onEditBox={(b) => {
+                setBoxToEdit(b);
+                setCreateBoxOpen(true);
+              }}
+              onDeleteBox={(b) => setBoxToDelete(b)}
+              onBoxesChanged={() => void loadData()}
+            />
+          ) : isProject && currentBox && projectTab !== 'notes' ? (
             <div className="w-full">
               {projectTab === 'tasks' ? (
                 <ProjectTasks
@@ -1116,34 +1424,65 @@ export const NotebookView: React.FC = () => {
             </div>
           ) : (
             <>
-          {/* FOLDERS */}
-          {currentFolderId !== 'all_notes' && (currentFolderId === null || folderBoxes.length > 0) && (
+          {/* BOXES / FOLDERS: only shown in the dedicated Boxes section, never in flat Notes */}
+          {isBoxesView &&
+            currentFolderId !== 'all_notes' &&
+            (currentFolderId === null || folderBoxes.length > 0 || inlineFolderOpen) && (
             <section className="flex flex-col gap-2">
-              <SectionHeading title="پوشه‌ها" count={folderBoxes.length} />
+              <button
+                type="button"
+                onClick={() => setFoldersExpanded((prev) => !prev)}
+                aria-expanded={foldersExpanded}
+                className="inline-flex w-fit items-center gap-1.5 rounded-md px-0.5 py-0.5 text-[12.5px] font-semibold text-foreground outline-none transition-colors hover:text-foreground/80"
+              >
+                <RiArrowDownSLine
+                  className={cn(
+                    'size-4 text-muted-foreground transition-transform duration-150',
+                    !foldersExpanded && 'rotate-90'
+                  )}
+                />
+                <span>باکس‌ها</span>
+                {folderBoxes.length > 0 && (
+                  <span className="text-[11px] font-normal tabular-nums text-subtle">
+                    {toPersianDigits(folderBoxes.length)}
+                  </span>
+                )}
+              </button>
 
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(104px,1fr))] gap-2.5">
+              {foldersExpanded && (
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(204px,1fr))] gap-2">
                 {sortedFolderBoxes.map((box) => (
                   <ContextMenu key={box.id}>
                     <ContextMenuTrigger asChild>
                       <div className="min-w-0" onContextMenu={(e) => e.stopPropagation()}>
                         <FolderTile
                           title={box.title}
-                          meta={folderTitleForCount(box.id)}
-                          thumbnail={<BoxThumbnail box={box} size="md" />}
+                          countLabel={folderCountLabel(box.id)}
+                          thumbnail={<BoxThumbnail box={box} size="sm" />}
                           onOpen={() => setCurrentFolderId(box.id)}
+                          onCreateSubfolder={() => handleOpenCreateBox(box.id)}
+                          onEdit={() => {
+                            setBoxToEdit(box);
+                            setCreateBoxOpen(true);
+                          }}
+                          onDelete={() => setBoxToDelete(box)}
                           isDropTarget={dragOverBoxId === box.id}
-                          onDragOverNote={(e) => {
+                          onDragStartFolder={(e) => {
+                            e.dataTransfer.setData('text/folder-id', box.id);
+                            e.dataTransfer.effectAllowed = 'move';
+                          }}
+                          onDragOverItem={(e) => {
                             e.preventDefault();
                             e.dataTransfer.dropEffect = 'move';
                             setDragOverBoxId(box.id);
                           }}
-                          onDragLeaveNote={() => setDragOverBoxId(null)}
-                          onDropNote={(e) => handleDropNoteOnBox(e, box.id)}
+                          onDragLeaveItem={() => setDragOverBoxId(null)}
+                          onDropItem={(e) => void handleDropItemOnBox(e, box.id)}
                         />
                       </div>
                     </ContextMenuTrigger>
 
-                    <ContextMenuContent className="w-48">
+                    <ContextMenuContent className="w-44">
                       <ContextMenuItem
                         className={noteMenuItemClass}
                         onClick={() => setCurrentFolderId(box.id)}
@@ -1157,7 +1496,7 @@ export const NotebookView: React.FC = () => {
                         onClick={() => handleOpenCreateBox(box.id)}
                       >
                         <RiFolderAddLine className="size-3.5 text-muted-foreground" />
-                        <span>زیرپوشه جدید</span>
+                        <span>زیرپوشه</span>
                       </ContextMenuItem>
 
                       <ContextMenuItem
@@ -1168,7 +1507,7 @@ export const NotebookView: React.FC = () => {
                         }}
                       >
                         <RiEditLine className="size-3.5 text-muted-foreground" />
-                        <span>تغییر نام و ظاهر</span>
+                        <span>ویرایش</span>
                       </ContextMenuItem>
 
                       <ContextMenuSeparator />
@@ -1178,71 +1517,214 @@ export const NotebookView: React.FC = () => {
                         onClick={() => setBoxToDelete(box)}
                       >
                         <RiDeleteBinLine className="size-3.5" />
-                        <span>حذف پوشه</span>
+                        <span>حذف</span>
                       </ContextMenuItem>
                     </ContextMenuContent>
                   </ContextMenu>
                 ))}
 
-                <button
-                  type="button"
-                  onClick={() => handleOpenCreateBox(currentBox?.id ?? null)}
-                  className="group flex min-h-[136px] flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border/70 px-2 py-3 text-center outline-none transition-colors hover:border-border hover:bg-secondary/40 focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <span className="flex size-11 shrink-0 items-center justify-center rounded-full border border-border/60 text-muted-foreground transition-colors group-hover:border-foreground/30 group-hover:text-foreground">
-                    <RiAddLine className="size-5" />
-                  </span>
-                  <span className="block w-full truncate text-[12.5px] font-medium leading-5 text-foreground">
-                    پوشه جدید
-                  </span>
-                </button>
-              </div>
-            </section>
-          )}
-
-          {/* LATEST NOTES: only on the first page, above the folderless notes */}
-          {currentFolderId === null && latestNotes.length > 0 && (
-            <section className="flex flex-col gap-2">
-              <div className="flex items-center justify-between px-0.5">
-                <h2 className="text-[12.5px] font-semibold text-foreground">آخرین یادداشت‌ها</h2>
-                <button
-                  type="button"
-                  onClick={() => setCurrentFolderId('all_notes')}
-                  className="rounded-md px-1.5 py-0.5 text-[11px] text-muted-foreground outline-none transition-colors hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  دیدن همه
-                </button>
-              </div>
-
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(156px,1fr))] gap-3">
-                {latestNotes.map(renderNoteCard)}
-              </div>
-            </section>
-          )}
-
-          {/* NOTES */}
-          <section className="flex flex-col gap-2">
-            <SectionHeading title="یادداشت‌ها" count={displayedNotes.length} />
-
-            {groupedNotes.map((group, groupIndex) => (
-              <div key={group.key} className="flex flex-col gap-2">
-                {noteGroup !== 'none' && (
-                  <h3 className="flex items-baseline gap-1.5 px-0.5 pt-1 text-[11.5px] font-medium text-muted-foreground">
-                    <span>{group.title}</span>
-                    <span className="text-[10.5px] tabular-nums">
-                      {toPersianDigits(group.notes.length)}
+                {inlineFolderOpen ? (
+                  <div className="flex h-12 w-full items-center gap-2 rounded-[14px] border border-primary/50 bg-secondary/45 px-2.5">
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-[8px] bg-secondary/60 text-muted-foreground">
+                      <RiFolderAddLine className="size-4" />
                     </span>
-                  </h3>
+                    <input
+                      ref={inlineFolderInputRef}
+                      type="text"
+                      value={inlineFolderName}
+                      disabled={inlineFolderBusy}
+                      onChange={(e) => setInlineFolderName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          void submitInlineFolder();
+                        } else if (e.key === 'Escape') {
+                          e.preventDefault();
+                          setInlineFolderOpen(false);
+                          setInlineFolderName('');
+                        }
+                      }}
+                      onBlur={() => {
+                        if (!inlineFolderName.trim()) {
+                          setInlineFolderOpen(false);
+                        } else {
+                          void submitInlineFolder();
+                        }
+                      }}
+                      placeholder="نام پوشه…"
+                      className="min-w-0 flex-1 bg-transparent text-[13px] font-medium text-foreground outline-none placeholder:text-subtle"
+                    />
+                    <Tooltip content="ساخت با آیکون و رنگ" side="top">
+                      <button
+                        type="button"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          setInlineFolderOpen(false);
+                          handleOpenCreateBox(currentBox?.id ?? null);
+                        }}
+                        aria-label="ساخت با ظاهر دلخواه"
+                        className="flex size-7 shrink-0 items-center justify-center rounded-full text-subtle transition-colors hover:bg-secondary hover:text-foreground"
+                      >
+                        <RiPaletteLine className="size-3.5" />
+                      </button>
+                    </Tooltip>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={startInlineFolder}
+                    className="group flex h-12 w-full items-center gap-2.5 rounded-[14px] border border-dashed border-border/70 px-2.5 text-right outline-none transition-colors hover:border-border hover:bg-secondary/40 focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-[8px] border border-border/60 text-muted-foreground transition-colors group-hover:border-foreground/30 group-hover:text-foreground">
+                      <RiAddLine className="size-4" />
+                    </span>
+                    <span className="truncate text-[13px] font-medium text-muted-foreground transition-colors group-hover:text-foreground">
+                      {currentBox ? 'زیرپوشه' : 'پوشه جدید'}
+                    </span>
+                  </button>
                 )}
+              </div>
+              )}
+            </section>
+          )}
 
-                <div className="grid grid-cols-[repeat(auto-fill,minmax(156px,1fr))] gap-3">
-                  {group.notes.map(renderNoteCard)}
+          {/* NOTES: flat tag-filtered view in Notes, or folder-scoped list in Boxes */}
+          <section className="flex flex-col gap-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {isBoxesView && (
+                <button
+                  type="button"
+                  onClick={() => setNotesExpanded((prev) => !prev)}
+                  aria-expanded={notesExpanded}
+                  aria-label={notesExpanded ? 'جمع کردن یادداشت‌ها' : 'باز کردن یادداشت‌ها'}
+                  className="flex size-7 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-secondary/70 hover:text-foreground"
+                >
+                  <RiArrowDownSLine
+                    className={cn(
+                      'size-4 transition-transform duration-150',
+                      !notesExpanded && 'rotate-90'
+                    )}
+                  />
+                </button>
+              )}
 
-                  {groupIndex === groupedNotes.length - 1 && (
-                    <NewNoteCard onClick={handleCreateNewNote} />
+              {(
+                !isBoxesView
+                  ? ([
+                      { id: 'all', label: 'همه', Icon: RiFileTextLine },
+                      { id: 'pinned', label: 'پین‌شده', Icon: RiStarLine },
+                      { id: 'recent', label: 'اخیر', Icon: RiTimeLine },
+                      { id: 'unfiled', label: 'بدون برچسب', Icon: RiHashtag },
+                    ] as const)
+                  : ([
+                      { id: 'all', label: 'همه', Icon: RiFileTextLine },
+                      { id: 'recent', label: 'آخرین‌ها', Icon: RiTimeLine },
+                      { id: 'pinned', label: 'پین‌شده', Icon: RiStarLine },
+                    ] as const)
+              ).map(({ id, label, Icon }) => {
+                const active = explorerTab === id && !selectedTagId;
+                return (
+                  <Chip
+                    key={id}
+                    active={active}
+                    icon={Icon}
+                    onClick={() => {
+                      setSelectedTagId(null);
+                      changeExplorerTab(id);
+                    }}
+                  >
+                    {label}
+                  </Chip>
+                );
+              })}
+
+              {!isBoxesView && availableNoteTags.length > 0 && (
+                <>
+                  <span className="mx-1 hidden h-4 w-px bg-border/70 sm:block" aria-hidden="true" />
+                  {availableNoteTags.map(({ tag, count }) => {
+                    const active = selectedTagId === tag.id;
+                    const color = getTagColor(tag);
+                    return (
+                      <Chip
+                        key={tag.id}
+                        active={active}
+                        icon={RiHashtag}
+                        count={toPersianDigits(count)}
+                        onClick={() => {
+                          setSelectedTagId((prev) => (prev === tag.id ? null : tag.id));
+                          setNotesExpanded(true);
+                        }}
+                        toneClassName={cn(color.tint, color.text)}
+                        className="px-2.5 hover:opacity-85"
+                      >
+                        {tag.name}
+                      </Chip>
+                    );
+                  })}
+                </>
+              )}
+            </div>
+
+            {notesExpanded && (displayedNotes.length === 0 ? (
+              <div className="flex flex-col items-center justify-center rounded-[16px] border border-dashed border-border/60 bg-secondary/15 px-6 py-12 text-center">
+                <span className="flex size-11 items-center justify-center rounded-2xl bg-secondary/70 text-muted-foreground">
+                  <RiFileTextLine className="size-5" />
+                </span>
+                <p className="mt-3 text-[13px] font-medium text-foreground">
+                  {explorerTab === 'pinned'
+                    ? 'یادداشت منتخبی نیست'
+                    : currentBox
+                    ? `«${currentBox.title}» خالی است`
+                    : 'یادداشتی اینجا نیست'}
+                </p>
+                <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleCreateNewNote}
+                    className="flex h-8 items-center gap-1.5 rounded-full bg-secondary/80 px-3.5 text-[12px] font-medium text-foreground transition-colors hover:bg-secondary"
+                  >
+                    <RiAddLine className="size-3.5 text-muted-foreground" />
+                    <span>یادداشت</span>
+                  </button>
+                  {currentFolderId !== 'all_notes' && (
+                    <button
+                      type="button"
+                      onClick={startInlineFolder}
+                      className="flex h-8 items-center gap-1.5 rounded-full border border-border/70 px-3.5 text-[12px] font-medium text-muted-foreground transition-colors hover:bg-secondary/50 hover:text-foreground"
+                    >
+                      <RiFolderAddLine className="size-3.5" />
+                      <span>پوشه</span>
+                    </button>
                   )}
                 </div>
               </div>
+            ) : (
+              groupedNotes.map((group, groupIndex) => (
+                <div key={group.key} className="flex flex-col gap-2">
+                  {noteGroup !== 'none' && (
+                    <h3 className="flex items-baseline gap-1.5 px-0.5 pt-1 text-[11.5px] font-medium text-muted-foreground">
+                      <span>{group.title}</span>
+                      <span className="text-[10.5px] tabular-nums">
+                        {toPersianDigits(group.notes.length)}
+                      </span>
+                    </h3>
+                  )}
+
+                  {viewMode === 'list' ? (
+                    <div className="flex flex-col gap-1.5">{group.notes.map(renderNoteItem)}</div>
+                  ) : (
+                    <NotesMasonry>
+                      {group.notes.map(renderNoteItem)}
+                      {groupIndex === groupedNotes.length - 1 && (
+                        <NewNoteCard
+                          key="new-note-card"
+                          onClick={handleCreateNewNote}
+                        />
+                      )}
+                    </NotesMasonry>
+                  )}
+                </div>
+              ))
             ))}
           </section>
             </>

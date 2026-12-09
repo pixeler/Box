@@ -60,10 +60,16 @@ export class DexieNoteRepository implements NoteRepository {
     if (!existing) throw new Error(`Note with id ${id} not found`);
     return this.create({
       entry_id: null,
+      box_id: existing.box_id ?? null,
       type: existing.type,
       title: `${existing.title} (کپی)`,
       body: existing.body,
+      body_json: existing.body_json,
       description: existing.description,
+      color: existing.color,
+      icon: existing.icon,
+      cover: existing.cover,
+      background: existing.background,
       tag_ids: [...existing.tag_ids],
       pinned: existing.pinned,
     });

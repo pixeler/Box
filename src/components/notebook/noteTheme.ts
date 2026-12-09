@@ -22,6 +22,84 @@ export interface NoteBackgroundPreset {
   style: CSSProperties;
 }
 
+export interface NoteImagePreset {
+  id: string;
+  name: string;
+  url: string;
+  category: 'nature' | 'pixel' | 'abstract' | 'paper';
+}
+
+/** Curated cover & page-background images inspired by editorial note workspaces. */
+export const NOTE_IMAGE_PRESETS: NoteImagePreset[] = [
+  { id: 'img-midnight-plumes', name: 'پرهای نیمه‌شب', url: '/note-media/midnight-plumes.jpg', category: 'nature' },
+  { id: 'img-botanical-leaves', name: 'برگ‌های استوایی', url: '/note-media/botanical-leaves.jpg', category: 'nature' },
+  { id: 'img-sunlit-moss', name: 'خزه‌های آفتابی', url: '/note-media/sunlit-moss.jpg', category: 'nature' },
+  { id: 'img-coral-bloom', name: 'شکوفه مرجانی', url: '/note-media/coral-bloom.jpg', category: 'nature' },
+  { id: 'img-pixel-twilight', name: 'گرگ‌ومیش پیکسلی', url: '/note-media/pixel-twilight.jpg', category: 'pixel' },
+  { id: 'img-pixel-meadow', name: 'دشت پیکسلی', url: '/note-media/pixel-meadow.jpg', category: 'pixel' },
+  { id: 'img-kraft-paper', name: 'کاغذ کرافت', url: '/note-media/kraft-paper.jpg', category: 'paper' },
+  { id: 'img-abstract-silk', name: 'ابریشم انتزاعی', url: '/note-media/abstract-silk.jpg', category: 'abstract' },
+  { id: 'img-wafer-sky', name: 'آسمان اسکی', url: '/wallpapers/wafer-sky.jpg', category: 'abstract' },
+];
+
+export interface ResolvedNoteMedia {
+  kind: 'image' | 'preset' | 'color';
+  imageUrl?: string;
+  className?: string;
+  style?: CSSProperties;
+}
+
+/**
+ * Resolves any stored note `cover` or `background` value (preset id, `/note-media/...`,
+ * `data:...`, `https://...`, gradient/pattern id, or pastel color id) into renderable props.
+ */
+export function resolveNoteMedia(value?: string | null): ResolvedNoteMedia | null {
+  if (!value) return null;
+
+  if (/^(data:|https?:|blob:|\/)/.test(value)) {
+    return {
+      kind: 'image',
+      imageUrl: value,
+      style: {
+        backgroundImage: `url("${value}")`,
+        backgroundSize: 'cover',
+        backgroundPosition: 'center',
+      },
+    };
+  }
+
+  const imagePreset = NOTE_IMAGE_PRESETS.find((p) => p.id === value);
+  if (imagePreset) {
+    return {
+      kind: 'image',
+      imageUrl: imagePreset.url,
+      style: {
+        backgroundImage: `url("${imagePreset.url}")`,
+        backgroundSize: 'cover',
+        backgroundPosition: 'center',
+      },
+    };
+  }
+
+  const bgPreset = NOTE_BACKGROUND_PRESETS.find((p) => p.id === value);
+  if (bgPreset) {
+    return {
+      kind: 'preset',
+      style: bgPreset.style,
+    };
+  }
+
+  const colorPreset = NOTE_COLOR_PRESETS.find((p) => p.id === value);
+  if (colorPreset) {
+    return {
+      kind: 'color',
+      className: `${colorPreset.lightBg} ${colorPreset.darkBg}`,
+    };
+  }
+
+  return null;
+}
+
 /** Gradients and paper textures for the note cover strip. */
 export const NOTE_BACKGROUND_PRESETS: NoteBackgroundPreset[] = [
   { id: 'bg-sunrise', name: 'طلوع', kind: 'gradient', style: { backgroundImage: 'linear-gradient(135deg, #FFD3A5 0%, #FD6585 100%)' } },

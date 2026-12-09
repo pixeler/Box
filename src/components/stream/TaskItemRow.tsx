@@ -3,6 +3,7 @@ import type { Task, Tag, TimeOfDay, Note } from '@/types/models';
 import { taskRepo, noteRepo } from '@/repositories';
 import {
   getTodayJalaliKey,
+  getTaskOverdueDays,
   addJalaliDays,
   nextWeekendFrom,
   formatTaskDateDisplay,
@@ -75,6 +76,8 @@ interface TaskItemRowProps {
   hideNoteLink?: boolean;
   /** Show the task own steps under the title (note lists, not the day stream). */
   showSubtasks?: boolean;
+  /** Open a host surface (e.g. the side peek) instead of the built-in edit modal. */
+  onOpen?: (task: Task) => void;
   className?: string;
 }
 
@@ -95,6 +98,7 @@ export const TaskItemRow: React.FC<TaskItemRowProps> = React.memo(({
   compact = false,
   hideNoteLink = false,
   showSubtasks = false,
+  onOpen,
   className = '',
 }) => {
   const isMobile = useIsMobile();
@@ -126,6 +130,11 @@ export const TaskItemRow: React.FC<TaskItemRowProps> = React.memo(({
         task.due_time,
         task.duration_minutes
       );
+  const overdueDays =
+    !isDone && !isRecurring && task.due_date
+      ? getTaskOverdueDays(task.due_date, currentDateKey || todayKey)
+      : 0;
+  const isVeryOverdue = overdueDays > 7;
   const taskTags = (task.tag_ids || [])
     .map((id) => tagsMap?.[id])
     .filter((tag): tag is Tag => Boolean(tag));
@@ -154,8 +163,8 @@ export const TaskItemRow: React.FC<TaskItemRowProps> = React.memo(({
     if (!isDone) {
       playTaskDoneSound();
       setIsCompleting(true);
-      // Wait for the full hand-drawn pencil strike animation to finish in-place before re-sorting
-      await new Promise((resolve) => setTimeout(resolve, 480));
+      // Let the pencil strike land crisply before the item settles into done
+      await new Promise((resolve) => setTimeout(resolve, 260));
       await taskRepo.toggleDone(task.id, currentDateKey || todayKey);
       setIsCompleting(false);
       onStatusChanged();
@@ -239,6 +248,8 @@ export const TaskItemRow: React.FC<TaskItemRowProps> = React.memo(({
       >
         <ContextMenuTrigger disabled={isMobile} asChild>
           <div
+            data-menu-open={contextMenuOpen ? 'true' : undefined}
+            data-very-overdue={isVeryOverdue ? 'true' : undefined}
             draggable={!isMobile && draggable}
             onDragStart={onDragStart}
             onDragOver={onDragOver}
@@ -250,12 +261,13 @@ export const TaskItemRow: React.FC<TaskItemRowProps> = React.memo(({
                 e.stopPropagation();
               }
             }}
-            onClick={() => setEditModalOpen(true)}
+            onClick={() => (onOpen ? onOpen(task) : setEditModalOpen(true))}
             className={cn(
-              'group relative w-full select-none rounded-xl bg-card transition-colors duration-150',
+              'task-item-card group relative w-full select-none rounded-xl border border-border/50 bg-card transition-colors duration-150',
+              isVeryOverdue && 'border-destructive/25 bg-destructive/[0.06] hover:bg-destructive/[0.1]',
               !isLast && 'mb-1.5',
               'py-3 px-4',
-              'hover:bg-secondary/50',
+              !isVeryOverdue && 'hover:bg-secondary/50',
               draggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer',
               isDone && 'opacity-55',
               isNewlyAdded && 'animate-task-insert',
@@ -386,13 +398,19 @@ export const TaskItemRow: React.FC<TaskItemRowProps> = React.memo(({
                 ) : dateDisplay ? (
                   <div
                     className={cn(
-                      'flex items-center gap-1.5 text-subtle font-normal select-none',
+                      'flex items-center gap-1.5 font-normal select-none',
+                      overdueDays > 0 ? 'text-rose-400' : 'text-subtle',
                       compact ? 'mt-1 text-[10.5px]' : 'mt-1.5 text-[11px]'
                     )}
                   >
                     {dateDisplay && (
                       <>
-                        <RiCalendarLine className="size-3.5 shrink-0 text-muted-foreground/80" />
+                        <RiCalendarLine
+                          className={cn(
+                            'size-3.5 shrink-0',
+                            overdueDays > 0 ? 'text-rose-400/90' : 'text-muted-foreground/80'
+                          )}
+                        />
                         <span>{dateDisplay}</span>
                       </>
                     )}

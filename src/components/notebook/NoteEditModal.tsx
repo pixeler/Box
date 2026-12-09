@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import type { Note, Task, Tag, DocumentVersion } from '@/types/models';
-import { boxRepo, documentVersionRepo, noteRepo, tagRepo, taskRepo } from '@/repositories';
+import type { Box, EventItem, Note, Task, Tag, DocumentVersion } from '@/types/models';
+import { boxRepo, documentVersionRepo, eventRepo, noteRepo, tagRepo, taskRepo } from '@/repositories';
 import { TagPickerSheet } from '@/components/pickers/TagPickerSheet';
 import type { PickerAnchor } from '@/components/pickers/PickerPopover';
 import { TagChip } from '@/components/tags/TagChip';
@@ -26,7 +26,21 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { noteMenuContentClass, noteMenuDangerClass, noteMenuItemClass, noteMenuSeparatorClass } from './noteMenu';
-import { NOTE_BACKGROUND_PRESETS, NOTE_COLOR_PRESETS } from './noteTheme';
+import {
+  formatNoteDate,
+  NOTE_COLOR_PRESETS,
+  resolveNoteMedia,
+} from './noteTheme';
+import { NoteMediaPicker } from './NoteMediaPicker';
+import {
+  addJalaliDays,
+  formatJalaliDisplay,
+  getJalaliDate,
+  getJalaliMonthLength,
+  getTodayJalaliKey,
+  parseJalaliKey,
+  toPersianDigits,
+} from '@/lib/jalali';
 import {
   NOTE_EMOJI_CATEGORIES,
   NOTE_ICON_BY_ID,
@@ -52,8 +66,8 @@ import {
 } from '@/lib/noteTemplates';
 import { NoteHistoryPanel } from './NoteHistoryPanel';
 import { buildNoteOutline, type OutlineEntry } from '@/lib/noteOutline';
-import { toPersianDigits } from '@/lib/jalali';
 import {
+  RiCalendarEventLine,
   RiCloseLine,
   RiPushpinLine,
   RiPushpinFill,
@@ -61,7 +75,6 @@ import {
   RiLockLine,
   RiLink,
   RiFileCopyLine,
-  RiUpload2Line,
   RiImageAddLine,
   RiEmotionLine,
   RiArrowRightSLine,
@@ -77,6 +90,11 @@ import {
   RiRefreshLine,
   RiHashtag,
   RiAddLine,
+  RiExpandDiagonalLine,
+  RiMoreLine,
+  RiLandscapeLine,
+  RiCalendarLine,
+  RiFolderLine,
 } from '@remixicon/react';
 
 export type NotionViewMode = 'side-peek' | 'center' | 'fullscreen';
@@ -88,6 +106,10 @@ export interface NoteEditModalProps {
   onSaved: () => void;
   /** One-shot mode used when a note is opened from the sidebar. */
   initialViewMode?: NotionViewMode;
+  /** When set, renders inline inside AppShell's side-peek or main workspace surface instead of a portal modal. */
+  inlineMode?: 'peek' | 'page';
+  /** Called from the peek panel's expand button to promote the note into the main workspace page. */
+  onExpandToPage?: () => void;
   /** Ancestor folders of the note, root first, for the breadcrumb. */
   folderTrail?: { id: string; title: string }[];
   onOpenFolder?: (folderId: string | null) => void;
@@ -97,7 +119,16 @@ export interface NoteEditModalProps {
 }
 
 const extractNoteData = (n: Note | null) => {
-  if (!n) return { title: '', description: '', isPinned: false, tagIds: [], boxId: null };
+  if (!n)
+    return {
+      title: '',
+      description: '',
+      isPinned: false,
+      tagIds: [],
+      boxId: null,
+      dateKey: '',
+      eventIds: [] as string[],
+    };
   const noteTitle = n.title?.trim() || '';
   let bodyText = '';
   if (n.description !== undefined && n.description !== null && n.description.trim() !== '') {
@@ -118,7 +149,49 @@ const extractNoteData = (n: Note | null) => {
     isPinned: !!n.pinned,
     tagIds: n.tag_ids || [],
     boxId: n.box_id || null,
+    dateKey: n.date_key || '',
+    eventIds: n.linked_event_ids || [],
   };
+};
+
+/** `۱۴۰۵/۰۸/۱۷` typed on a Persian keyboard still has to be a real date. */
+const toAsciiDigits = (value: string): string =>
+  value
+    .split('')
+    .map((ch) => {
+      const persian = '۰۱۲۳۴۵۶۷۸۹'.indexOf(ch);
+      if (persian >= 0) return String(persian);
+      const arabic = '٠١٢٣٤٥٦٧٨٩'.indexOf(ch);
+      if (arabic >= 0) return String(arabic);
+      return ch;
+    })
+    .join('');
+
+const isDigitsOnly = (value: string): boolean =>
+  value.length > 0 && Array.from(value).every((ch) => ch >= '0' && ch <= '9');
+
+const normalizeDateInput = (raw: string): string | null => {
+  const parts = toAsciiDigits(raw).replace(/[-.]/g, '/').trim().split('/');
+  if (parts.length !== 3) return null;
+  const [jy, jm, jd] = parts.map((part) => part.trim());
+  if (jy.length !== 4 || !isDigitsOnly(jy) || !isDigitsOnly(jm) || !isDigitsOnly(jd)) return null;
+  const year = Number(jy);
+  const month = Number(jm);
+  const day = Number(jd);
+  if (month < 1 || month > 12 || day < 1) return null;
+  if (day > getJalaliMonthLength(year, month)) return null;
+  return `${jy}/${String(month).padStart(2, '0')}/${String(day).padStart(2, '0')}`;
+};
+
+/** «۱۷ آبان ۱۴۰۵» for a chip; the raw key if it cannot be read. */
+const formatDayLabel = (dateKey: string): string => {
+  try {
+    const parsed = parseJalaliKey(dateKey);
+    if (!parsed || !Number.isFinite(parsed.jy)) return dateKey;
+    return formatJalaliDisplay(parsed);
+  } catch {
+    return dateKey;
+  }
 };
 
 /** Task ids embedded as blocks in a note's block JSON, depth first. */
@@ -151,21 +224,29 @@ const linkTasksToNote = async (noteId: string, bodyJson: string) => {
       const task = await taskRepo.getById(taskId);
       if (!task) continue;
       const linked = task.linked_note_ids ?? [];
-      if (linked.includes(noteId)) continue;
-      await taskRepo.update(taskId, { linked_note_ids: [...linked, noteId] });
+      const needsLink = !linked.includes(noteId);
+      const needsSource = !task.source_note_id;
+      if (!needsLink && !needsSource) continue;
+      await taskRepo.update(taskId, {
+        ...(needsLink ? { linked_note_ids: [...linked, noteId] } : {}),
+        ...(needsSource ? { source_note_id: noteId } : {}),
+      });
     } catch (err) {
       console.error('Failed to link a note task:', err);
     }
   }
 };
 
-/** Blocks that make a note worth keeping: text, or an embedded task. */
+/** Blocks that make a note worth keeping: text, embedded task, or live box view. */
 const noteHasBlocks = (json: string): boolean => {
   if (!json) return false;
   try {
     const blocks = JSON.parse(json) as { type?: string; content?: unknown[] }[];
     return blocks.some(
-      (block) => block.type === 'taskRef' || (Array.isArray(block.content) && block.content.length > 0)
+      (block) =>
+        block.type === 'taskRef' ||
+        block.type === 'boxView' ||
+        (Array.isArray(block.content) && block.content.length > 0)
     );
   } catch {
     return false;
@@ -178,6 +259,8 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
   onClose,
   onSaved,
   initialViewMode,
+  inlineMode,
+  onExpandToPage,
   folderTrail = [],
   onOpenFolder,
   template = null,
@@ -234,8 +317,14 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
   const [tagPickerOpen, setTagPickerOpen] = useState(false);
   const [tagPickerAnchor, setTagPickerAnchor] = useState<PickerAnchor | null>(null);
   const [selectedBox, setSelectedBox] = useState<string>(initialData.boxId || '');
+  /** The note's own day, edited from the property strip. */
+  const [dateKey, setDateKey] = useState<string>(initialData.dateKey);
+  /** Events this note belongs to, shown as chips and edited from the strip. */
+  const [eventIds, setEventIds] = useState<string[]>(initialData.eventIds);
+  const [noteEvents, setNoteEvents] = useState<EventItem[]>([]);
   const [noteIcon, setNoteIcon] = useState<string>(note?.icon || '');
   const [noteCover, setNoteCover] = useState<string>(note?.cover || '');
+  const [noteBackground, setNoteBackground] = useState<string>(note?.background || '');
   const [noteColor, setNoteColor] = useState<string>(note?.color || '');
   const [linkedTasks, setLinkedTasks] = useState<Task[]>([]);
   const [activeTask, setActiveTask] = useState<Task | null>(null);
@@ -283,6 +372,14 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
     return definition.group === iconCategory;
   });
   const [coverPickerOpen, setCoverPickerOpen] = useState(false);
+  const [backgroundPickerOpen, setBackgroundPickerOpen] = useState(false);
+  /** The `+` property menu in the header, and the boxes it offers. */
+  const [plusMenuOpen, setPlusMenuOpen] = useState(false);
+  const [noteBoxes, setNoteBoxes] = useState<Box[]>([]);
+  /** Which editor the `+` popover is showing: the list, or one property. */
+  const [plusPanel, setPlusPanel] = useState<'list' | 'day' | 'event'>('list');
+  const [dayDraft, setDayDraft] = useState('');
+  const [dayDraftError, setDayDraftError] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [versionTick, setVersionTick] = useState(0);
   const [templatesForPick, setTemplatesForPick] = useState<NoteTemplate[] | null>(null);
@@ -326,7 +423,6 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
 
-  const coverUploadRef = useRef<HTMLInputElement>(null);
   const saveTimerRef = useRef<NodeJS.Timeout | null>(null);
   const prevNoteIdRef = useRef(note?.id);
   const prevNoteRef = useRef<Note | null>(note);
@@ -347,9 +443,8 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
   const shownDescription = noteSwitching ? initialData.description : description;
   const shownBodyJson = noteSwitching ? note?.body_json || '' : bodyJson;
 
-  // The desktop shell owns the top row; the note only fills its slot.
+  // The shell owns the top utility row; fullscreen notes fill its navigation slot.
   useEffect(() => {
-    if (!desktop) return;
     setHeaderSlot(document.getElementById('app-header-slot'));
   }, []);
 
@@ -378,8 +473,11 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
     boxId: string | null;
     icon: string;
     cover: string;
+    background: string;
     color: string;
     bodyJson: string;
+    dateKey: string;
+    eventIds: string[];
   }>({
     title: initialData.title,
     description: initialData.description,
@@ -388,8 +486,11 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
     boxId: initialData.boxId,
     icon: note?.icon || '',
     cover: note?.cover || '',
+    background: note?.background || '',
     color: note?.color || '',
     bodyJson: note?.body_json || '',
+    dateKey: note?.date_key || '',
+    eventIds: note?.linked_event_ids || [],
   });
 
   // Sync only on opening or note ID change
@@ -426,7 +527,10 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
       setSelectedBox(data.boxId || '');
       setNoteIcon(note.icon || '');
       setNoteCover(note.cover || '');
+      setNoteBackground(note.background || '');
       setNoteColor(note.color || '');
+      setDateKey(note.date_key || '');
+      setEventIds(note.linked_event_ids || []);
       setIsClosing(false);
       setEditorKey((key) => key + 1);
       lastSavedRef.current = {
@@ -437,8 +541,11 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
         boxId: data.boxId,
         icon: note.icon || '',
         cover: note.cover || '',
+        background: note.background || '',
         color: note.color || '',
         bodyJson: note.body_json || '',
+        dateKey: note.date_key || '',
+        eventIds: note.linked_event_ids || [],
       };
 
       const timer = setTimeout(() => {
@@ -533,8 +640,11 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
         boxId?: string | null;
         icon?: string;
         cover?: string;
+        background?: string;
         color?: string;
         bodyJson?: string;
+        dateKey?: string;
+        eventIds?: string[];
       },
       /** A queued save carries the note it belongs to, never the one on screen. */
       target?: Note | null
@@ -593,8 +703,12 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
       const currentBoxId = overrides?.boxId !== undefined ? overrides.boxId : selectedBox;
       const currentIcon = overrides?.icon !== undefined ? overrides.icon : noteIcon;
       const currentCover = overrides?.cover !== undefined ? overrides.cover : noteCover;
+      const currentBackground =
+        overrides?.background !== undefined ? overrides.background : noteBackground;
       const currentColor = overrides?.color !== undefined ? overrides.color : noteColor;
       const currentBodyJson = overrides?.bodyJson !== undefined ? overrides.bodyJson : bodyJson;
+      const currentDateKey = overrides?.dateKey !== undefined ? overrides.dateKey : dateKey;
+      const currentEventIds = overrides?.eventIds !== undefined ? overrides.eventIds : eventIds;
 
       // #tag typed in the title or the body is a real tag, shared with tasks.
       const typedTags: Tag[] = [];
@@ -627,8 +741,12 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
         last.boxId === (currentBoxId || null) &&
         last.icon === currentIcon &&
         last.cover === currentCover &&
+        last.background === currentBackground &&
         last.color === currentColor &&
         last.bodyJson === currentBodyJson &&
+        last.dateKey === currentDateKey &&
+        last.eventIds.length === currentEventIds.length &&
+        last.eventIds.every((id, idx) => id === currentEventIds[idx]) &&
         tagsUnchanged
       ) {
         return;
@@ -644,8 +762,11 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
           box_id: currentBoxId || null,
           icon: currentIcon || undefined,
           cover: currentCover || undefined,
+          background: currentBackground || undefined,
           color: currentColor || undefined,
           body_json: currentBodyJson || undefined,
+          date_key: currentDateKey || undefined,
+          linked_event_ids: currentEventIds,
         });
         await pruneOrphanTags();
         // Only after a successful write: a failed save must be retried, not skipped.
@@ -657,8 +778,11 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
           boxId: currentBoxId || null,
           icon: currentIcon,
           cover: currentCover,
+          background: currentBackground,
           color: currentColor,
           bodyJson: currentBodyJson,
+          dateKey: currentDateKey,
+          eventIds: [...currentEventIds],
         };
         if (typedTags.length > 0) {
           setNoteTags((prev) => {
@@ -704,8 +828,11 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
       selectedBox,
       noteIcon,
       noteCover,
+      noteBackground,
       noteColor,
       bodyJson,
+      dateKey,
+      eventIds,
       onSaved,
       refreshLinkedTasks,
       user,
@@ -863,15 +990,32 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
 
   const handlePickCover = (coverId: string) => {
     setNoteCover(coverId);
-    setNoteColor(coverId);
+    const isPastel = NOTE_COLOR_PRESETS.some((p) => p.id === coverId);
+    if (isPastel) {
+      setNoteColor(coverId);
+      scheduleSave(0, { cover: coverId, color: coverId });
+    } else {
+      scheduleSave(0, { cover: coverId });
+    }
     setCoverPickerOpen(false);
-    scheduleSave(0, { cover: coverId, color: coverId });
   };
 
   const handleRemoveCover = () => {
     setNoteCover('');
     setCoverPickerOpen(false);
     scheduleSave(0, { cover: '' });
+  };
+
+  const handlePickBackground = (bgId: string) => {
+    setNoteBackground(bgId);
+    setBackgroundPickerOpen(false);
+    scheduleSave(0, { background: bgId });
+  };
+
+  const handleRemoveBackground = () => {
+    setNoteBackground('');
+    setBackgroundPickerOpen(false);
+    scheduleSave(0, { background: '' });
   };
 
   const handleToggleTag = (tagId: string) => {
@@ -883,6 +1027,173 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
       return next;
     });
   };
+
+  useEffect(() => {
+    if (!plusMenuOpen) return;
+    // Every box can hold a note, projects and goals included.
+    boxRepo
+      .list()
+      .then((all) => setNoteBoxes(all))
+      .catch(() => {});
+  }, [plusMenuOpen]);
+
+  const handlePickBox = (boxId: string) => {
+    setSelectedBox(boxId);
+    setPlusMenuOpen(false);
+    scheduleSave(0, { boxId: boxId || null });
+  };
+
+  // Events a note can belong to: the picker offers what exists right now, so
+  // the list is refreshed every time the property menu opens too (an event
+  // added while the note was open would otherwise be missing).
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    eventRepo
+      .list()
+      .then((all) => {
+        if (!cancelled) setNoteEvents(all);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, plusMenuOpen]);
+
+  const applyDateKey = (next: string) => {
+    setDateKey(next);
+    setDayDraft(next);
+    setDayDraftError(false);
+    setPlusPanel('list');
+    scheduleSave(0, { dateKey: next });
+  };
+
+  const applyEventIds = (next: string[]) => {
+    setEventIds(next);
+    setPlusPanel('list');
+    scheduleSave(0, { eventIds: next });
+  };
+
+  const openDayPanel = () => {
+    setDayDraft(dateKey);
+    setDayDraftError(false);
+    setPlusPanel('day');
+  };
+
+  /** Quick picks plus a typed Jalali date; both write the same `date_key`. */
+  const renderDayEditor = () => {
+    const todayKey = getTodayJalaliKey();
+    const picks = [
+      { label: 'امروز', value: todayKey },
+      { label: 'فردا', value: addJalaliDays(todayKey, 1) },
+      { label: 'هفته بعد', value: addJalaliDays(todayKey, 7) },
+    ];
+    return (
+      <div className="space-y-2 p-1 text-right">
+        <div className="flex flex-wrap gap-1">
+          {picks.map((pick) => (
+            <button
+              key={pick.value}
+              type="button"
+              onClick={() => applyDateKey(pick.value)}
+              className={`rounded-md px-2 py-1 text-[11.5px] transition-colors ${
+                dateKey === pick.value
+                  ? 'bg-foreground text-background'
+                  : 'bg-secondary hover:bg-secondary/80'
+              }`}
+            >
+              {pick.label}
+            </button>
+          ))}
+        </div>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            const normalized = normalizeDateInput(dayDraft);
+            if (!normalized) {
+              setDayDraftError(true);
+              return;
+            }
+            applyDateKey(normalized);
+          }}
+          className="space-y-1"
+        >
+          <div className="text-[10.5px] text-muted-foreground">تاریخ شمسی (۱۴۰۵/۰۸/۱۷)</div>
+          <div className="flex gap-1.5">
+            <input
+              value={dayDraft}
+              onChange={(event) => {
+                setDayDraft(event.target.value);
+                setDayDraftError(false);
+              }}
+              placeholder="۱۴۰۵/۰۸/۱۷"
+              aria-label="تاریخ روز"
+              dir="ltr"
+              className={`h-8 flex-1 rounded-md border bg-background px-2 text-center text-[12px] tabular-nums outline-none ${
+                dayDraftError ? 'border-destructive' : 'border-border'
+              }`}
+            />
+            <button
+              type="submit"
+              className="rounded-md bg-foreground px-2.5 text-[11.5px] font-medium text-background"
+            >
+              ثبت
+            </button>
+          </div>
+          {dayDraftError && (
+            <div className="text-[10.5px] text-destructive">تاریخ معتبر نیست؛ مثل ۱۴۰۵/۰۸/۱۷ بنویس.</div>
+          )}
+        </form>
+        {dateKey && (
+          <button
+            type="button"
+            onClick={() => applyDateKey('')}
+            className="w-full rounded-md bg-destructive/10 px-2 py-1 text-[11.5px] text-destructive"
+          >
+            حذف تاریخ
+          </button>
+        )}
+      </div>
+    );
+  };
+
+  /** Any event in the workspace can be the one this note belongs to. */
+  const renderEventEditor = () => (
+    <div className="max-h-56 space-y-0.5 overflow-y-auto p-1 text-right">
+      <button
+        type="button"
+        onClick={() => applyEventIds([])}
+        className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-[12px] transition-colors hover:bg-secondary ${
+          eventIds.length === 0 ? 'font-semibold text-foreground' : 'text-muted-foreground'
+        }`}
+      >
+        بدون رویداد
+      </button>
+      {noteEvents.length === 0 && (
+        <div className="px-2 py-1.5 text-[11.5px] text-muted-foreground">رویدادی وجود ندارد</div>
+      )}
+      {noteEvents.map((ev) => {
+        const active = eventIds.includes(ev.id);
+        return (
+          <button
+            key={ev.id}
+            type="button"
+            onClick={() => applyEventIds([ev.id])}
+            className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-[12px] transition-colors hover:bg-secondary ${
+              active ? 'bg-secondary/70 font-semibold text-foreground' : 'text-foreground'
+            }`}
+          >
+            <RiCalendarEventLine className="size-3.5 shrink-0 text-amber-500" />
+            <span className="min-w-0 flex-1 truncate text-right">{ev.title}</span>
+            <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">
+              {toPersianDigits(ev.start_at)}
+            </span>
+            {active && <RiCheckLine className="size-3.5 shrink-0" />}
+          </button>
+        );
+      })}
+    </div>
+  );
 
   const openTagPicker = (event: React.MouseEvent<HTMLElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -907,31 +1218,6 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
     setNoteTags((prev) => (prev.some((item) => item.id === tag.id) ? prev : [...prev, tag]));
     setTagIds((prev) => (prev.includes(tag.id) ? prev : [...prev, tag.id]));
   }, []);
-
-  const handleCoverUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    event.target.value = '';
-    if (!file) return;
-
-    if (!file.type.startsWith('image/')) {
-      toast.show('فقط فایل تصویری مجاز است');
-      return;
-    }
-    if (file.size > 3 * 1024 * 1024) {
-      toast.show('حجم تصویر باید کمتر از ۳ مگابایت باشد');
-      return;
-    }
-
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = String(reader.result || '');
-      if (!dataUrl) return;
-      setNoteCover(dataUrl);
-      setCoverPickerOpen(false);
-      scheduleSave(0, { cover: dataUrl });
-    };
-    reader.readAsDataURL(file);
-  };
 
   const handleDuplicate = async () => {
     if (!note) return;
@@ -1091,119 +1377,57 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
   if (!isOpen && !isClosing) return null;
   if (!note) return null;
 
-  const isImageCover = /^(data:|https?:|blob:)/.test(noteCover);
-  const coverPreset =
-    !isImageCover && noteCover
-      ? NOTE_COLOR_PRESETS.find((preset) => preset.id === noteCover) || null
-      : null;
-  const backgroundPreset =
-    !isImageCover && noteCover
-      ? NOTE_BACKGROUND_PRESETS.find((preset) => preset.id === noteCover) || null
-      : null;
-  const hasCover = isImageCover || Boolean(coverPreset) || Boolean(backgroundPreset);
-  const coverClassName = coverPreset ? `${coverPreset.lightBg} ${coverPreset.darkBg}` : '';
-  const coverStyle: React.CSSProperties | undefined = isImageCover
-    ? {
-        backgroundImage: `url("${noteCover}")`,
-        backgroundSize: 'cover',
-        backgroundPosition: 'center',
-      }
-    : backgroundPreset?.style;
+  const resolvedCover = resolveNoteMedia(noteCover);
+  const hasCover = Boolean(resolvedCover);
+  const coverClassName = resolvedCover?.className ?? '';
+  const coverStyle: React.CSSProperties | undefined = resolvedCover?.style;
 
-  const backgroundGradients = NOTE_BACKGROUND_PRESETS.filter((preset) => preset.kind === "gradient");
-  const backgroundPatterns = NOTE_BACKGROUND_PRESETS.filter((preset) => preset.kind === "pattern");
+  const resolvedBackground = resolveNoteMedia(noteBackground);
+  const hasBackground = Boolean(resolvedBackground);
+  const backgroundClassName = resolvedBackground?.className ?? '';
+  const backgroundStyle: React.CSSProperties | undefined = resolvedBackground?.style;
+
+  const createdJalaliLabel = (() => {
+    if (!note.created_at) return '';
+    try {
+      return formatJalaliDisplay(getJalaliDate(new Date(note.created_at)));
+    } catch {
+      return formatNoteDate(note.created_at);
+    }
+  })();
+
+  const updatedLabel = formatNoteDate(note.updated_at || note.created_at);
 
   const coverPickerContent = (
     <PopoverContent
       align="start"
       sideOffset={8}
-      className="w-[286px] rounded-xl border border-border/70 bg-popover p-2.5 shadow-xl"
-      style={{ zIndex: overlayZ + 6 }}
+      className="w-auto rounded-2xl border border-border/70 bg-popover p-3 shadow-2xl"
+      style={{ zIndex: overlayZ + 12 }}
     >
-      <p className="mb-1.5 px-0.5 text-[10.5px] font-medium text-subtle">رنگ آرام</p>
-      <div className="grid grid-cols-4 gap-1.5">
-        {NOTE_COLOR_PRESETS.map((preset) => (
-          <button
-            key={preset.id}
-            type="button"
-            title={preset.name}
-            aria-label={preset.name}
-            onClick={() => handlePickCover(preset.id)}
-            className={`h-9 rounded-md border transition-transform hover:scale-[1.05] ${preset.lightBg} ${preset.darkBg} ${
-              noteCover === preset.id
-                ? 'border-foreground/60 ring-2 ring-foreground/30'
-                : 'border-border/50'
-            }`}
-          />
-        ))}
-      </div>
+      <NoteMediaPicker
+        target="cover"
+        value={noteCover}
+        onSelect={handlePickCover}
+        onRemove={handleRemoveCover}
+        onClose={() => setCoverPickerOpen(false)}
+      />
+    </PopoverContent>
+  );
 
-      <p className="mb-1.5 mt-2.5 border-t border-border/60 px-0.5 pt-2 text-[10.5px] font-medium text-subtle">
-        گرادیانت
-      </p>
-      <div className="grid grid-cols-4 gap-1.5">
-        {backgroundGradients.map((preset) => (
-          <button
-            key={preset.id}
-            type="button"
-            title={preset.name}
-            aria-label={preset.name}
-            onClick={() => handlePickCover(preset.id)}
-            style={preset.style}
-            className={`h-9 rounded-md border transition-transform hover:scale-[1.05] ${
-              noteCover === preset.id ? 'border-foreground/60 ring-2 ring-foreground/30' : 'border-border/50'
-            }`}
-          />
-        ))}
-      </div>
-
-      <p className="mb-1.5 mt-2.5 border-t border-border/60 px-0.5 pt-2 text-[10.5px] font-medium text-subtle">
-        پترن کاغذ
-      </p>
-      <div className="grid grid-cols-4 gap-1.5">
-        {backgroundPatterns.map((preset) => (
-          <button
-            key={preset.id}
-            type="button"
-            title={preset.name}
-            aria-label={preset.name}
-            onClick={() => handlePickCover(preset.id)}
-            style={preset.style}
-            className={`h-9 rounded-md border transition-transform hover:scale-[1.05] ${
-              noteCover === preset.id ? 'border-foreground/60 ring-2 ring-foreground/30' : 'border-border/50'
-            }`}
-          />
-        ))}
-      </div>
-
-      <div className="mt-2 space-y-0.5 border-t border-border/60 pt-2">
-        <button
-          type="button"
-          onClick={() => coverUploadRef.current?.click()}
-          className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-[11px] text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
-        >
-          <RiUpload2Line className="size-3.5" />
-          آپلود تصویر
-        </button>
-
-        {hasCover && (
-          <button
-            type="button"
-            onClick={handleRemoveCover}
-            className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-[11px] text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
-          >
-            <RiCloseLine className="size-3.5" />
-            حذف کاور
-          </button>
-        )}
-      </div>
-
-      <input
-        ref={coverUploadRef}
-        type="file"
-        accept="image/*"
-        className="hidden"
-        onChange={handleCoverUpload}
+  const backgroundPickerContent = (
+    <PopoverContent
+      align="end"
+      sideOffset={8}
+      className="w-auto rounded-2xl border border-border/70 bg-popover p-3 shadow-2xl"
+      style={{ zIndex: overlayZ + 12 }}
+    >
+      <NoteMediaPicker
+        target="background"
+        value={noteBackground}
+        onSelect={handlePickBackground}
+        onRemove={handleRemoveBackground}
+        onClose={() => setBackgroundPickerOpen(false)}
       />
     </PopoverContent>
   );
@@ -1368,7 +1592,7 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
   // Compute outer backdrop and inner container classes based on Notion view mode
   // The desktop window draws its own 40px titlebar. Starting the overlay below
   // it keeps minimise/maximise/close reachable while a note is open.
-  const overlayTop = desktop ? 'top-10' : 'top-0';
+  const overlayTop = headerSlot ? 'top-10' : 'top-0';
   let backdropClasses = `fixed inset-x-0 bottom-0 ${overlayTop} bg-black/60 backdrop-blur-xs select-none transition duration-200`;
   let containerClasses = 'bg-card text-card-foreground font-sans text-right flex flex-col transition duration-200 overflow-hidden';
 
@@ -1704,18 +1928,891 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
     </div>
   );
 
+  if (inlineMode) {
+    const isPeek = inlineMode === 'peek';
+    const showBackdrop = !isPeek && hasBackground;
+    const pillButtonClass = showBackdrop
+      ? 'flex size-7 items-center justify-center rounded-full border border-border/40 bg-background/90 text-foreground shadow-sm backdrop-blur-md transition-colors hover:bg-background'
+      : isPeek && hasCover
+      ? 'flex size-7 items-center justify-center rounded-full bg-white/90 text-zinc-800 shadow-sm backdrop-blur-sm transition-transform hover:scale-105 hover:bg-white'
+      : 'flex size-7 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground';
+
+    const moreMenuTrigger = (
+      <div className="relative flex items-center">
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              title="گزینه‌های یادداشت"
+              aria-label="گزینه‌های یادداشت"
+              className={pillButtonClass}
+            >
+              <RiMoreLine className="size-4" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            align="end"
+            sideOffset={6}
+            className={`${noteMenuContentClass} w-52`}
+            style={{ zIndex: overlayZ + 10 }}
+          >
+            <DropdownMenuItem className={noteMenuItemClass} onClick={handleTogglePin}>
+              {isPinned ? (
+                <RiPushpinFill className="size-3.5 text-foreground" />
+              ) : (
+                <RiPushpinLine className="size-3.5 text-muted-foreground" />
+              )}
+              <span>{isPinned ? 'برداشتن سنجاق' : 'افزودن به پین‌شده‌ها'}</span>
+            </DropdownMenuItem>
+
+            <DropdownMenuItem
+              className={noteMenuItemClass}
+              onClick={(e) => {
+                openTagPicker(e);
+              }}
+            >
+              <RiHashtag className="size-3.5 text-muted-foreground" />
+              <span>برچسب‌ها</span>
+            </DropdownMenuItem>
+
+            <DropdownMenuSeparator className={noteMenuSeparatorClass} />
+
+            <DropdownMenuItem
+              className={noteMenuItemClass}
+              onSelect={() => {
+                window.setTimeout(() => setCoverPickerOpen(true), 20);
+              }}
+            >
+              <RiImageAddLine className="size-3.5 text-muted-foreground" />
+              <span>{hasCover ? 'تغییر کاور' : 'افزودن کاور'}</span>
+            </DropdownMenuItem>
+
+            {hasCover && (
+              <DropdownMenuItem className={noteMenuItemClass} onClick={handleRemoveCover}>
+                <RiCloseLine className="size-3.5 text-muted-foreground" />
+                <span>حذف کاور</span>
+              </DropdownMenuItem>
+            )}
+
+            <DropdownMenuItem
+              className={noteMenuItemClass}
+              onSelect={() => {
+                window.setTimeout(() => setBackgroundPickerOpen(true), 20);
+              }}
+            >
+              <RiLandscapeLine className="size-3.5 text-muted-foreground" />
+              <span>{hasBackground ? 'تغییر پس‌زمینه' : 'افزودن پس‌زمینه'}</span>
+            </DropdownMenuItem>
+
+            {hasBackground && (
+              <DropdownMenuItem className={noteMenuItemClass} onClick={handleRemoveBackground}>
+                <RiCloseLine className="size-3.5 text-muted-foreground" />
+                <span>حذف پس‌زمینه</span>
+              </DropdownMenuItem>
+            )}
+
+            <DropdownMenuSeparator className={noteMenuSeparatorClass} />
+
+            <DropdownMenuItem className={noteMenuItemClass} onClick={handleDuplicate}>
+              <RiFileCopyLine className="size-3.5 text-muted-foreground" />
+              <span>تکثیر یادداشت</span>
+            </DropdownMenuItem>
+
+            <DropdownMenuItem className={noteMenuItemClass} onClick={() => setHistoryOpen(true)}>
+              <RiHistoryLine className="size-3.5 text-muted-foreground" />
+              <span>تاریخچه نسخه‌ها</span>
+            </DropdownMenuItem>
+
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger className={noteMenuItemClass}>
+                <RiDownload2Line className="size-3.5 text-muted-foreground" />
+                <span>خروجی</span>
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent
+                className="min-w-44 rounded-xl border border-border/70 bg-popover p-1"
+                style={{ zIndex: overlayZ + 14 }}
+              >
+                {(
+                  [
+                    ['md', 'Markdown (.md)'],
+                    ['html', 'HTML (.html)'],
+                    ['pdf', 'PDF'],
+                    ['txt', 'متن ساده (.txt)'],
+                    ['json', 'JSON (.json)'],
+                  ] as [NoteExportFormat, string][]
+                ).map(([format, label]) => (
+                  <DropdownMenuItem
+                    key={format}
+                    className={noteMenuItemClass}
+                    onClick={() => handleExport(format)}
+                  >
+                    <RiDownload2Line className="size-3.5 text-muted-foreground" />
+                    <span>{label}</span>
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+
+            <DropdownMenuSeparator className={noteMenuSeparatorClass} />
+
+            <DropdownMenuItem
+              className={`${noteMenuItemClass} ${noteMenuDangerClass}`}
+              onClick={handleDelete}
+            >
+              <RiDeleteBinLine className="size-3.5" />
+              <span>حذف یادداشت</span>
+            </DropdownMenuItem>
+
+            {(updatedLabel || createdJalaliLabel) && (
+              <>
+                <DropdownMenuSeparator className={noteMenuSeparatorClass} />
+                <div className="space-y-0.5 px-2.5 py-1.5 text-[10.5px] leading-4 text-muted-foreground/80">
+                  {updatedLabel && <p>آخرین ویرایش: {updatedLabel}</p>}
+                  {createdJalaliLabel && <p>ایجاد شده: {createdJalaliLabel}</p>}
+                </div>
+              </>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
+
+        {/* Anchored popovers opened from the ⋯ menu for Cover & Background */}
+        <Popover open={coverPickerOpen} onOpenChange={setCoverPickerOpen}>
+          <PopoverTrigger asChild>
+            <span className="pointer-events-none absolute inset-0" aria-hidden="true" />
+          </PopoverTrigger>
+          {coverPickerContent}
+        </Popover>
+        <Popover open={backgroundPickerOpen} onOpenChange={setBackgroundPickerOpen}>
+          <PopoverTrigger asChild>
+            <span className="pointer-events-none absolute inset-0" aria-hidden="true" />
+          </PopoverTrigger>
+          {backgroundPickerContent}
+        </Popover>
+      </div>
+    );
+
+    const propertiesStrip = (
+      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+        {createdJalaliLabel && (
+          <span className="inline-flex h-6 items-center gap-1 rounded-md bg-secondary/70 px-2 text-[11px] font-medium text-muted-foreground">
+            <RiCalendarLine className="size-3 shrink-0 opacity-75" />
+            <span>ایجاد {createdJalaliLabel}</span>
+          </span>
+        )}
+
+        {folderTrail.length > 0 && (
+          <button
+            type="button"
+            onClick={() => onOpenFolder?.(folderTrail[folderTrail.length - 1].id)}
+            className="inline-flex h-6 max-w-[160px] items-center gap-1 rounded-md bg-secondary/70 px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+            title={`باکس ${folderTrail[folderTrail.length - 1].title}`}
+          >
+            <RiFolderLine className="size-3 shrink-0 opacity-75" />
+            <span className="truncate">{folderTrail[folderTrail.length - 1].title}</span>
+          </button>
+        )}
+
+        {dateKey && (
+          <Popover>
+            <PopoverTrigger asChild>
+              <button
+                type="button"
+                className="inline-flex h-6 items-center gap-1 rounded-md bg-secondary/70 px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+                title="تاریخ روز این یادداشت"
+              >
+                <RiCalendarLine className="size-3 shrink-0 opacity-75" />
+                <span>{formatDayLabel(dateKey)}</span>
+              </button>
+            </PopoverTrigger>
+            <PopoverContent align="start" sideOffset={6} className="w-60 p-1" style={{ zIndex: overlayZ + 12 }}>
+              {renderDayEditor()}
+            </PopoverContent>
+          </Popover>
+        )}
+
+        {eventIds.length > 0 &&
+          eventIds.map((id) => {
+            const ev = noteEvents.find((item) => item.id === id);
+            if (!ev) return null;
+            return (
+              <Popover key={id}>
+                <PopoverTrigger asChild>
+                  <button
+                    type="button"
+                    className="inline-flex h-6 max-w-[180px] items-center gap-1 rounded-md bg-amber-500/12 px-2 text-[11px] font-medium text-amber-700 transition-colors hover:bg-amber-500/20 dark:text-amber-300"
+                    title="رویداد مرتبط"
+                  >
+                    <RiCalendarEventLine className="size-3 shrink-0 opacity-80" />
+                    <span className="truncate">{ev.title}</span>
+                  </button>
+                </PopoverTrigger>
+                <PopoverContent align="start" sideOffset={6} className="w-64 p-1" style={{ zIndex: overlayZ + 12 }}>
+                  {renderEventEditor()}
+                </PopoverContent>
+              </Popover>
+            );
+          })}
+
+        {tagIds.map((id) => {
+          const tag = noteTags.find((item) => item.id === id);
+          if (!tag) return null;
+          return (
+            <TagChip
+              key={id}
+              tag={tag}
+              active
+              title={`#${tag.name} — برای رفتن Ctrl+کلیک کن`}
+              onOpen={handleOpenTag}
+            />
+          );
+        })}
+
+        <Popover
+          open={plusMenuOpen}
+          onOpenChange={(open) => {
+            setPlusMenuOpen(open);
+            if (!open) setPlusPanel('list');
+          }}
+        >
+          <PopoverTrigger asChild>
+            <button
+              type="button"
+              title="افزودن ویژگی"
+              aria-label="افزودن ویژگی"
+              className="flex size-6 items-center justify-center rounded-full border border-dashed border-border/80 text-muted-foreground transition-colors hover:border-foreground/40 hover:bg-secondary hover:text-foreground"
+            >
+              <RiAddLine className="size-3.5" />
+            </button>
+          </PopoverTrigger>
+          <PopoverContent
+            align="start"
+            sideOffset={6}
+            className="w-60 p-1.5 text-right"
+            style={{ zIndex: overlayZ + 12 }}
+          >
+            {plusPanel === 'list' ? (
+              <>
+                <div className="px-2 py-1 text-[10.5px] font-semibold text-muted-foreground">
+                  افزودن ویژگی
+                </div>
+                <button
+                  type="button"
+                  onClick={(event) => {
+                    setPlusMenuOpen(false);
+                    openTagPicker(event);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[12px] text-foreground transition-colors hover:bg-secondary"
+                >
+                  <RiHashtag className="size-3.5 text-muted-foreground" />
+                  <span>برچسب</span>
+                </button>
+
+                {!dateKey && (
+                  <button
+                    type="button"
+                    onClick={openDayPanel}
+                    className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[12px] text-foreground transition-colors hover:bg-secondary"
+                  >
+                    <RiCalendarLine className="size-3.5 text-muted-foreground" />
+                    <span>تاریخ / روز</span>
+                  </button>
+                )}
+
+                {eventIds.length === 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setPlusPanel('event')}
+                    className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[12px] text-foreground transition-colors hover:bg-secondary"
+                  >
+                    <RiCalendarEventLine className="size-3.5 text-muted-foreground" />
+                    <span>رویداد مرتبط</span>
+                  </button>
+                )}
+
+                {!hasCover && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPlusMenuOpen(false);
+                      setCoverPickerOpen(true);
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[12px] text-foreground transition-colors hover:bg-secondary"
+                  >
+                    <RiImageAddLine className="size-3.5 text-muted-foreground" />
+                    <span>افزودن کاور</span>
+                  </button>
+                )}
+
+                {!hasBackground && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPlusMenuOpen(false);
+                      setBackgroundPickerOpen(true);
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[12px] text-foreground transition-colors hover:bg-secondary"
+                  >
+                    <RiLandscapeLine className="size-3.5 text-muted-foreground" />
+                    <span>افزودن پس‌زمینه</span>
+                  </button>
+                )}
+
+                <div className="my-1 h-px bg-border/60" />
+                <div className="px-2 py-1 text-[10.5px] font-semibold text-muted-foreground">باکس</div>
+                <div className="max-h-44 overflow-y-auto">
+                  <button
+                    type="button"
+                    onClick={() => handlePickBox('')}
+                    className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[12px] transition-colors hover:bg-secondary ${
+                      selectedBox
+                        ? 'text-muted-foreground'
+                        : 'bg-secondary/70 font-semibold text-foreground'
+                    }`}
+                  >
+                    <span className="flex-1 text-right">بدون باکس</span>
+                  </button>
+                  {noteBoxes.map((box) => (
+                    <button
+                      key={box.id}
+                      type="button"
+                      onClick={() => handlePickBox(box.id)}
+                      className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[12px] transition-colors hover:bg-secondary ${
+                        selectedBox === box.id
+                          ? 'bg-secondary/70 font-semibold text-foreground'
+                          : 'text-foreground'
+                      }`}
+                    >
+                      <RiFolderLine className="size-3.5 shrink-0 text-muted-foreground" />
+                      <span className="min-w-0 flex-1 truncate text-right">{box.title}</span>
+                      {selectedBox === box.id && <RiCheckLine className="size-3.5 shrink-0" />}
+                    </button>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setPlusPanel('list')}
+                  className="mb-1 px-2 text-[10.5px] text-muted-foreground hover:text-foreground"
+                >
+                  → بازگشت به فهرست
+                </button>
+                {plusPanel === 'day' ? renderDayEditor() : renderEventEditor()}
+              </div>
+            )}
+          </PopoverContent>
+        </Popover>
+      </div>
+    );
+
+    const titleAndEditor = (
+      <>
+        {!isPeek && (!noteIcon || !hasCover || !hasBackground) && (
+          <div className="-ms-1.5 mb-1.5 flex flex-wrap items-center gap-1 opacity-75 transition-opacity hover:opacity-100">
+            {!noteIcon && (
+              <Popover open={iconPickerOpen} onOpenChange={setIconPickerOpen}>
+                <PopoverTrigger asChild>
+                  <button
+                    type="button"
+                    className="flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+                  >
+                    <RiEmotionLine className="size-3.5" />
+                    آیکون
+                  </button>
+                </PopoverTrigger>
+                {iconPickerContent}
+              </Popover>
+            )}
+            {!hasCover && (
+              <button
+                type="button"
+                onClick={() => setCoverPickerOpen(true)}
+                className="flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+              >
+                <RiImageAddLine className="size-3.5" />
+                کاور
+              </button>
+            )}
+            {!hasBackground && (
+              <button
+                type="button"
+                onClick={() => setBackgroundPickerOpen(true)}
+                className="flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+              >
+                <RiLandscapeLine className="size-3.5" />
+                پس‌زمینه
+              </button>
+            )}
+          </div>
+        )}
+
+        <div className="flex items-start gap-2">
+          {noteIcon ? (
+            <Popover open={iconPickerOpen} onOpenChange={setIconPickerOpen}>
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  title="تغییر آیکون"
+                  className={
+                    isPeek
+                      ? 'mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg text-[22px] leading-none transition-colors hover:bg-secondary'
+                      : 'mt-0.5 flex size-10 shrink-0 items-center justify-center rounded-xl text-[28px] leading-none transition-colors hover:bg-secondary'
+                  }
+                >
+                  {NoteIconComponent ? (
+                    <NoteIconComponent className={isPeek ? 'size-5' : 'size-7'} />
+                  ) : (
+                    noteIcon
+                  )}
+                </button>
+              </PopoverTrigger>
+              {iconPickerContent}
+            </Popover>
+          ) : isPeek ? (
+            <Popover open={iconPickerOpen} onOpenChange={setIconPickerOpen}>
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  title="افزودن آیکون"
+                  aria-label="افزودن آیکون"
+                  className="mt-1 flex size-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground/50 transition-colors hover:bg-secondary hover:text-foreground"
+                >
+                  <RiEmotionLine className="size-4" />
+                </button>
+              </PopoverTrigger>
+              {iconPickerContent}
+            </Popover>
+          ) : null}
+
+          <textarea
+            ref={titleInputRef}
+            rows={1}
+            value={shownTitle}
+            onChange={(e) => {
+              const val = e.target.value;
+              setTitle(val);
+              e.target.style.height = 'auto';
+              e.target.style.height = `${e.target.scrollHeight}px`;
+              scheduleSave(400, { title: val });
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+              }
+            }}
+            placeholder="بدون عنوان"
+            className={`focus-quiet min-w-0 flex-1 resize-none overflow-y-auto break-words bg-transparent font-bold leading-[1.3] text-foreground outline-none transition placeholder:font-semibold placeholder:text-muted-foreground/35 max-h-[140px] [overflow-wrap:anywhere] ${
+              isPeek ? 'text-[20px]' : 'text-[26px] sm:text-[30px]'
+            }`}
+            dir="rtl"
+          />
+        </div>
+
+        {propertiesStrip}
+
+        {linkedTasks.length > 0 && (
+          <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+            <span className="flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
+              <RiLink className="size-3" />
+              کارهای مرتبط
+            </span>
+            {linkedTasks.map((task) => (
+              <button
+                type="button"
+                key={task.id}
+                onClick={() => setActiveTask(task)}
+                title="باز کردن این کار"
+                className="inline-flex max-w-[220px] cursor-pointer items-center gap-1 truncate rounded-full border border-border/60 bg-secondary/70 px-2 py-0.5 text-[11px] font-medium text-secondary-foreground transition-colors hover:border-border hover:bg-secondary hover:text-foreground"
+              >
+                <span className="truncate">{task.title?.trim() || 'بدون عنوان'}</span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        <div className="mt-4">
+          {!shownTitle.trim() && !shownDescription.trim() && (
+            <div className="mb-2 flex flex-wrap items-center gap-2 text-[11.5px] text-muted-foreground">
+              <DropdownMenu
+                onOpenChange={(open) => {
+                  if (open && !templatesForPick) {
+                    void loadNoteTemplates().then(setTemplatesForPick);
+                  }
+                }}
+              >
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    className="flex h-7 cursor-pointer items-center gap-1.5 rounded-md border border-dashed border-border/70 px-2 font-medium transition-colors hover:bg-foreground/[0.05] hover:text-foreground"
+                  >
+                    <RiFileTextLine className="size-3.5 shrink-0" />
+                    <span>بارگذاری تمپلیت</span>
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                  align="start"
+                  className="w-56 p-1"
+                  style={{ zIndex: overlayZ + 20 }}
+                >
+                  {(templatesForPick ?? []).map((tpl) => (
+                    <DropdownMenuItem
+                      key={tpl.id}
+                      onSelect={() => {
+                        setDescription(tpl.body);
+                        setBodyJson('');
+                        setEditorKey((key) => key + 1);
+                        scheduleSave(150, { description: tpl.body, bodyJson: '' });
+                        toast.show(`تمپلیت «${tpl.name || 'بدون نام'}» بارگذاری شد`);
+                      }}
+                    >
+                      <RiFileTextLine className="size-3.5 shrink-0 text-subtle" />
+                      <span className="truncate">{tpl.name || 'بدون نام'}</span>
+                    </DropdownMenuItem>
+                  ))}
+                  {templatesForPick?.length === 0 && (
+                    <p className="px-2 py-1.5 text-[11px] text-muted-foreground">
+                      هنوز تمپلیتی نساخته‌اید
+                    </p>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
+              <span>یا «/» را برای دستورات تایپ کنید.</span>
+            </div>
+          )}
+
+          <React.Suspense
+            fallback={
+              <div className="p-3 text-xs text-muted-foreground/60 animate-pulse">
+                در حال بارگذاری ادیتور...
+              </div>
+            }
+          >
+            <BlockNoteEditor
+              key={`${note.id}-${inlineMode}-${restoreTick}-${editorKey}`}
+              initialContent={shownDescription}
+              initialContentJson={shownBodyJson || undefined}
+              onChange={(md) => {
+                setDescription(md);
+                scheduleSave(400, { description: md });
+              }}
+              onChangeJson={(json) => {
+                setBodyJson(json);
+                scheduleSave(400, { bodyJson: json });
+              }}
+              onTagMention={handleInlineTagMention}
+              placeholder="متن یادداشت را بنویسید یا / را برای دستورات تایپ کنید..."
+              editable
+              minHeight="240px"
+            />
+          </React.Suspense>
+        </div>
+      </>
+    );
+
+    return (
+      <div
+        ref={containerRef}
+        dir="rtl"
+        className="relative flex h-full w-full flex-col overflow-hidden bg-background font-sans text-right text-foreground"
+      >
+        {/* Fixed full-bleed page background (Page mode only) */}
+        {showBackdrop && (
+          <div
+            aria-hidden="true"
+            className={`pointer-events-none absolute inset-0 z-0 ${backgroundClassName}`}
+            style={backgroundStyle}
+          />
+        )}
+
+        {isPeek ? (
+          <>
+            {hasCover ? (
+              <div
+                className={`group/cover relative mx-3 mt-3 h-36 shrink-0 overflow-hidden rounded-xl ${coverClassName}`}
+                style={coverStyle}
+              >
+                <div className="absolute end-2.5 top-2.5 z-10 flex items-center gap-1.5">
+                  {onExpandToPage && (
+                    <button
+                      type="button"
+                      onClick={onExpandToPage}
+                      title="باز کردن تمام‌صفحه"
+                      aria-label="باز کردن تمام‌صفحه"
+                      className={pillButtonClass}
+                    >
+                      <RiExpandDiagonalLine className="size-3.5" />
+                    </button>
+                  )}
+                  {moreMenuTrigger}
+                  <button
+                    type="button"
+                    onClick={handleClose}
+                    title="بستن"
+                    aria-label="بستن"
+                    className={pillButtonClass}
+                  >
+                    <RiCloseLine className="size-4" />
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex shrink-0 items-center justify-end gap-1.5 px-3 pb-1 pt-3">
+                {onExpandToPage && (
+                  <button
+                    type="button"
+                    onClick={onExpandToPage}
+                    title="باز کردن تمام‌صفحه"
+                    aria-label="باز کردن تمام‌صفحه"
+                    className={pillButtonClass}
+                  >
+                    <RiExpandDiagonalLine className="size-3.5" />
+                  </button>
+                )}
+                {moreMenuTrigger}
+                <button
+                  type="button"
+                  onClick={handleClose}
+                  title="بستن"
+                  aria-label="بستن"
+                  className={pillButtonClass}
+                >
+                  <RiCloseLine className="size-4" />
+                </button>
+              </div>
+            )}
+
+            <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-10 pt-3">
+              {titleAndEditor}
+            </div>
+          </>
+        ) : (
+          <>
+            {/* Expanded Page Mode Top Bar (stays over fixed background when present) */}
+            <header className="relative z-10 flex h-12 shrink-0 items-center justify-between gap-2 px-3 sm:px-5">
+              <nav
+                aria-label="مسیر سند"
+                className="flex min-w-0 items-center gap-1.5 overflow-hidden text-[12px]"
+              >
+                <button
+                  type="button"
+                  onClick={handleClose}
+                  className={
+                    showBackdrop
+                      ? 'inline-flex h-7 shrink-0 items-center gap-1 rounded-full border border-border/40 bg-background/90 px-2.5 text-[11.5px] font-medium text-foreground shadow-sm backdrop-blur-md transition-colors hover:bg-background'
+                      : 'inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground'
+                  }
+                >
+                  <RiFileTextLine className="size-3.5 opacity-75" />
+                  <span className="hidden sm:inline">یادداشت‌ها</span>
+                </button>
+
+                {folderTrail.map((folder) => (
+                  <React.Fragment key={folder.id}>
+                    {!showBackdrop && (
+                      <span aria-hidden="true" className="hidden text-muted-foreground/35 sm:inline">
+                        ‹
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleClose();
+                        onOpenFolder?.(folder.id);
+                      }}
+                      className={
+                        showBackdrop
+                          ? 'hidden h-7 max-w-[140px] shrink-0 items-center gap-1 truncate rounded-full border border-border/40 bg-background/90 px-2.5 text-[11.5px] font-medium text-foreground shadow-sm backdrop-blur-md transition-colors hover:bg-background sm:inline-flex'
+                          : 'hidden h-7 max-w-[140px] shrink-0 items-center gap-1 truncate rounded-md px-2 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground sm:inline-flex'
+                      }
+                    >
+                      <RiFolderLine className="size-3.5 shrink-0 opacity-75" />
+                      <span className="truncate">{folder.title}</span>
+                    </button>
+                  </React.Fragment>
+                ))}
+
+                {!showBackdrop && (
+                  <span aria-hidden="true" className="hidden text-muted-foreground/35 sm:inline">
+                    ‹
+                  </span>
+                )}
+
+                <span
+                  className={
+                    showBackdrop
+                      ? 'inline-flex h-7 max-w-[220px] items-center truncate rounded-full border border-border/40 bg-background/95 px-2.5 text-[11.5px] font-semibold text-foreground shadow-sm backdrop-blur-md'
+                      : 'min-w-0 truncate px-1.5 font-medium text-foreground'
+                  }
+                >
+                  {shownTitle.trim() || 'بدون عنوان'}
+                </span>
+              </nav>
+
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleTogglePin}
+                  className={pillButtonClass}
+                  title={isPinned ? 'برداشتن سنجاق' : 'سنجاق کردن'}
+                  aria-label={isPinned ? 'برداشتن سنجاق' : 'سنجاق کردن'}
+                  aria-pressed={isPinned}
+                >
+                  {isPinned ? (
+                    <RiPushpinFill className="size-3.5" />
+                  ) : (
+                    <RiPushpinLine className="size-3.5" />
+                  )}
+                </button>
+
+                <Popover open={zoomOpen} onOpenChange={setZoomOpen}>
+                  <PopoverTrigger asChild>
+                    <button
+                      type="button"
+                      className={pillButtonClass}
+                      title="اندازه متن"
+                      aria-label="اندازه متن"
+                    >
+                      <RiZoomInLine className="size-3.5" />
+                    </button>
+                  </PopoverTrigger>
+                  <PopoverContent
+                    align="end"
+                    sideOffset={6}
+                    data-zoom-popover=""
+                    className="w-56 rounded-xl border border-border/70 bg-popover p-3 font-sans text-foreground"
+                    style={{ zIndex: overlayZ + 10 }}
+                  >
+                    <div className="flex items-center justify-between text-[11.5px] text-muted-foreground">
+                      <span>اندازه متن</span>
+                      <span className="font-medium text-foreground">
+                        {toPersianDigits(noteZoom)}٪
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={70}
+                      max={160}
+                      step={5}
+                      value={noteZoom}
+                      onChange={(e) => changeZoom(Number(e.target.value))}
+                      className="mt-2 w-full accent-foreground"
+                    />
+                  </PopoverContent>
+                </Popover>
+
+                {moreMenuTrigger}
+
+                <button
+                  type="button"
+                  onClick={handleClose}
+                  title="بازگشت به یادداشت‌ها"
+                  aria-label="بازگشت به یادداشت‌ها"
+                  className={pillButtonClass}
+                >
+                  <RiCloseLine className="size-4" />
+                </button>
+              </div>
+            </header>
+
+            {/* Scrollable Document Viewport */}
+            <div
+              className={`relative z-10 min-h-0 flex-1 overflow-y-auto ${
+                showBackdrop ? 'px-3 pt-1 sm:px-6' : ''
+              }`}
+              style={{ zoom: noteZoom / 100 }}
+            >
+              <div
+                className={
+                  showBackdrop
+                    ? 'mx-auto min-h-full w-full max-w-[800px] rounded-t-2xl border-x border-t border-border/50 bg-background px-5 pb-20 pt-5 shadow-2xl sm:px-9 sm:pt-6'
+                    : 'mx-auto w-full max-w-[800px] px-5 pb-20 pt-2 sm:px-9'
+                }
+              >
+                {hasCover && (
+                  <div
+                    className={`group/cover relative mb-5 h-44 shrink-0 overflow-hidden rounded-xl sm:h-52 ${coverClassName}`}
+                    style={coverStyle}
+                  >
+                    <div className="absolute bottom-2.5 end-2.5 flex items-center gap-1 rounded-lg bg-black/45 p-0.5 opacity-0 backdrop-blur-md transition-opacity focus-within:opacity-100 group-hover/cover:opacity-100">
+                      <button
+                        type="button"
+                        onClick={() => setCoverPickerOpen(true)}
+                        className="rounded-md px-2.5 py-1 text-[11px] font-medium text-white transition-colors hover:bg-white/15"
+                      >
+                        تغییر کاور
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleRemoveCover}
+                        className="rounded-md px-2 py-1 text-[11px] text-white/90 transition-colors hover:bg-white/15"
+                      >
+                        حذف
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {titleAndEditor}
+              </div>
+            </div>
+          </>
+        )}
+
+        {historyOpen && (
+          <NoteHistoryPanel
+            noteId={note.id}
+            refreshKey={versionTick}
+            onRestore={handleRestoreVersion}
+            onSnapshot={handleManualSnapshot}
+            onClose={() => setHistoryOpen(false)}
+          />
+        )}
+
+        <TagPickerSheet
+          isOpen={tagPickerOpen}
+          onClose={() => setTagPickerOpen(false)}
+          selectedTagIds={tagIds}
+          onToggleTag={handleToggleTag}
+          onTagUpdated={(tag) =>
+            setNoteTags((prev) => prev.map((item) => (item.id === tag.id ? tag : item)))
+          }
+          variant={desktop ? 'popover' : 'sheet'}
+          anchorRect={tagPickerAnchor}
+        />
+
+        {activeTask && (
+          <TaskEditModal
+            task={activeTask}
+            isOpen
+            onClose={() => setActiveTask(null)}
+            onSaved={refreshLinkedTasks}
+          />
+        )}
+
+        <DeleteConfirmSheet
+          isOpen={deleteConfirmOpen}
+          onClose={() => setDeleteConfirmOpen(false)}
+          onConfirm={confirmDelete}
+          title="حذف یادداشت"
+          description="آیا از انتقال این یادداشت به سطل زباله مطمئن هستید؟"
+        />
+      </div>
+    );
+  }
+
   return createPortal(
     <div className={backdropClasses} style={{ zIndex: overlayZ }} onClick={handleClose} dir="rtl">
       <div
         ref={containerRef}
         onClick={(e) => e.stopPropagation()}
         className={containerClasses}
-        style={viewMode === 'fullscreen' && desktop ? { right: 'var(--app-sidebar-width, 280px)' } : undefined}
+        style={viewMode === 'fullscreen' && headerSlot ? { right: 'var(--app-sidebar-width, 280px)' } : undefined}
         dir="rtl"
         data-overlay-root=""
       >
-        {/* The header lives in the window titlebar on desktop. */}
-        {!(desktop && headerSlot) && (
+        {/* The header lives in the top utility bar when #app-header-slot is present. */}
+        {!(viewMode === 'fullscreen' && headerSlot) && (
           <div className="group/topbar flex h-11 shrink-0 items-center gap-1 px-2 sm:px-3">
             <button
               type="button"
@@ -1729,7 +2826,7 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
             {documentHeader}
           </div>
         )}
-        {desktop && headerSlot && createPortal(documentHeader, headerSlot)}
+        {viewMode === 'fullscreen' && headerSlot && createPortal(documentHeader, headerSlot)}
         {isTemplateMode && template && (
           <div className="flex shrink-0 flex-wrap items-center justify-center gap-1.5 border-y border-amber-500/25 bg-amber-500/12 px-3 py-1.5 text-[11.5px] font-medium text-amber-700 dark:text-amber-300">
             <span className="max-w-[46%] truncate">

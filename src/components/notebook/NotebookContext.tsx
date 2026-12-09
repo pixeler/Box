@@ -7,6 +7,8 @@ import { toast } from '@/lib/toast';
 import { navigate, parseHash, useRoute } from '@/lib/router';
 import { loadNoteTemplates, pickTemplateFor, type NoteTemplate } from '@/lib/noteTemplates';
 
+export type NoteDisplayMode = 'peek' | 'page';
+
 interface NotebookContextType {
   notes: Note[];
   boxes: Box[];
@@ -20,6 +22,13 @@ interface NotebookContextType {
   setNoteEditModalOpen: (open: boolean) => void;
   noteViewModeOverride: NotionViewMode | null;
   setNoteViewModeOverride: (mode: NotionViewMode | null) => void;
+  /** How the active note is displayed: side-peek panel (first click) or full workspace page (expanded). */
+  noteDisplayMode: NoteDisplayMode;
+  setNoteDisplayMode: (mode: NoteDisplayMode) => void;
+  openNoteInPeek: (note: Note) => void;
+  openNoteInPage: (note: Note) => void;
+  expandNoteToPage: () => void;
+  closeNote: () => void;
   createBoxOpen: boolean;
   setCreateBoxOpen: (open: boolean) => void;
   boxToEdit: Box | null;
@@ -56,6 +65,32 @@ export const NotebookProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [editingNote, setEditingNote] = useState<Note | null>(null);
   const [noteEditModalOpen, setNoteEditModalOpen] = useState(false);
   const [noteViewModeOverride, setNoteViewModeOverride] = useState<NotionViewMode | null>(null);
+  const [noteDisplayMode, setNoteDisplayMode] = useState<NoteDisplayMode>('peek');
+
+  const openNoteInPeek = useCallback((note: Note) => {
+    setEditingNote(note);
+    setNoteViewModeOverride('side-peek');
+    setNoteDisplayMode('peek');
+    setNoteEditModalOpen(true);
+  }, []);
+
+  const openNoteInPage = useCallback((note: Note) => {
+    setEditingNote(note);
+    setNoteViewModeOverride('fullscreen');
+    setNoteDisplayMode('page');
+    setNoteEditModalOpen(true);
+  }, []);
+
+  const expandNoteToPage = useCallback(() => {
+    setNoteViewModeOverride('fullscreen');
+    setNoteDisplayMode('page');
+  }, []);
+
+  const closeNote = useCallback(() => {
+    setNoteEditModalOpen(false);
+    setEditingNote(null);
+    setNoteViewModeOverride(null);
+  }, []);
 
   const [createBoxOpen, setCreateBoxOpen] = useState(false);
   const [boxToEdit, setBoxToEdit] = useState<Box | null>(null);
@@ -74,11 +109,11 @@ export const NotebookProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         tagRepo.listAll(),
       ]);
 
-      // Projects and goals are paused. Keep their rows in the database, but
-      // never show them (or the notes inside them) in the notebook tree.
-      const folderBoxes = allBoxes.filter((b) => !b.kind || b.kind === 'folder');
-      const folderIds = new Set(folderBoxes.map((b) => b.id));
-      const visibleNotes = allNotes.filter((n) => !n.box_id || folderIds.has(n.box_id));
+      // Every box is a real place: a plain folder, a project or a goal. All of
+      // them (and the notes inside them) belong in the tree, or a box that was
+      // made on purpose becomes unreachable.
+      const boxIds = new Set(allBoxes.map((b) => b.id));
+      const visibleNotes = allNotes.filter((n) => !n.box_id || boxIds.has(n.box_id));
 
       // Heal existing boxes in database: fix typo 'Bix 2.png' and remove badge_icon
       for (const b of allBoxes) {
@@ -116,7 +151,7 @@ export const NotebookProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       allTags.forEach((t) => (tMap[t.id] = t));
 
       setNotes(visibleNotes);
-      setBoxes(folderBoxes);
+      setBoxes(allBoxes);
       setTagsMap(tMap);
     } catch (err) {
       console.error('Failed to load notebook data:', err);
@@ -146,6 +181,8 @@ export const NotebookProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const pendingOpenRef = useRef<string | null>(null);
   /** The note id the address showed last: a close must not reopen itself. */
   const routeNoteIdRef = useRef<string | null | undefined>(undefined);
+  /** A deep-linked note that was not in memory yet (a cold load). */
+  const coldLinkRef = useRef<string | null>(null);
   /** Where the note was opened from, so closing it lands back there. */
   const returnHashRef = useRef<string | null>(null);
 
@@ -155,9 +192,27 @@ export const NotebookProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setFolderIdState((previous) => (previous === route.folderId ? previous : route.folderId));
   }, [route.tab, route.folderId, route.noteId]);
 
-  // An opened note → address.
+  // Sync editingNote display mode when legacy callers use setNoteViewModeOverride directly.
   useEffect(() => {
-    if (!noteEditModalOpen || !editingNote) return;
+    if (noteViewModeOverride === 'fullscreen') {
+      setNoteDisplayMode('page');
+    } else if (noteViewModeOverride === 'side-peek') {
+      setNoteDisplayMode('peek');
+    }
+  }, [noteViewModeOverride]);
+
+  // Keep the open editingNote fresh when notes reload (e.g. cover/background/tags changed).
+  useEffect(() => {
+    if (!editingNote?.id) return;
+    const latest = notes.find((n) => n.id === editingNote.id);
+    if (latest && latest.updated_at !== editingNote.updated_at) {
+      setEditingNote(latest);
+    }
+  }, [notes, editingNote?.id, editingNote?.updated_at]);
+
+  // An opened note in full page mode → address. Peek mode leaves the gallery URL intact.
+  useEffect(() => {
+    if (!noteEditModalOpen || !editingNote || noteDisplayMode !== 'page') return;
     const current = parseHash(window.location.hash);
     if (current.noteId === editingNote.id) {
       pendingOpenRef.current = null;
@@ -166,17 +221,16 @@ export const NotebookProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     pendingOpenRef.current = editingNote.id;
     // The address of the note being left is not where the new one came from:
     // keeping the older target means closing lands where the person started.
-    if (!current.noteId) returnHashRef.current = window.location.hash || '#/day';
-    setFolderIdState(editingNote.box_id ?? null);
+    if (!current.noteId) returnHashRef.current = window.location.hash || '#/notes';
     navigate({
       tab: 'notebook',
-      folderId: editingNote.box_id ?? null,
+      folderId: null,
       noteId: editingNote.id,
     });
-  }, [noteEditModalOpen, editingNote]);
+  }, [noteEditModalOpen, editingNote, noteDisplayMode]);
 
   // Address → an opened note. This is what makes the browser Back button close
-  // the note and land on the folder (or day) the person came from.
+  // the note and land on the gallery (or day) the person came from.
   useEffect(() => {
     // A local open already chose the note on screen; its address is one commit
     // away. Reading the older address here would put the note being left back
@@ -190,7 +244,8 @@ export const NotebookProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     routeNoteIdRef.current = route.noteId;
 
     if (!route.noteId) {
-      if (noteEditModalOpen) {
+      coldLinkRef.current = null;
+      if (noteEditModalOpen && noteDisplayMode === 'page') {
         setNoteEditModalOpen(false);
         setEditingNote(null);
         setNoteViewModeOverride(null);
@@ -205,13 +260,27 @@ export const NotebookProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     // A closed note stays in the address for one commit while the address heads
     // back to its folder; opening it here would immediately undo the close.
-    if (!noteEditModalOpen && previousRouteNoteId === route.noteId) return;
+    if (
+      !noteEditModalOpen &&
+      previousRouteNoteId === route.noteId &&
+      coldLinkRef.current !== route.noteId
+    ) {
+      return;
+    }
 
     const found = notes.find((note) => note.id === route.noteId);
-    if (!found) return;
+    // A reload keeps the note's address but the notes arrive a moment later:
+    // without the marker this second pass would think the note was just closed.
+    if (!found) {
+      coldLinkRef.current = route.noteId;
+      return;
+    }
+    coldLinkRef.current = null;
     setEditingNote(found);
+    setNoteDisplayMode('page');
+    setNoteViewModeOverride('fullscreen');
     setNoteEditModalOpen(true);
-  }, [route.noteId, notes, editingNote?.id, noteEditModalOpen]);
+  }, [route.noteId, notes, editingNote?.id, noteEditModalOpen, noteDisplayMode]);
 
   // Closing the window drops the note from the address. Replace, so Back does
   // not simply reopen what was just closed. `wasOpenRef` keeps a cold deep link
@@ -349,6 +418,12 @@ export const NotebookProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       setNoteEditModalOpen,
       noteViewModeOverride,
       setNoteViewModeOverride,
+      noteDisplayMode,
+      setNoteDisplayMode,
+      openNoteInPeek,
+      openNoteInPage,
+      expandNoteToPage,
+      closeNote,
       createBoxOpen,
       setCreateBoxOpen,
       boxToEdit,
@@ -375,6 +450,11 @@ export const NotebookProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       editingNote,
       noteEditModalOpen,
       noteViewModeOverride,
+      noteDisplayMode,
+      openNoteInPeek,
+      openNoteInPage,
+      expandNoteToPage,
+      closeNote,
       createBoxOpen,
       boxToEdit,
       targetParentBoxId,

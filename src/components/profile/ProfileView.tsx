@@ -2,6 +2,9 @@ import React, { useState, useEffect, useRef } from 'react';
 import { taskRepo, noteRepo, tagRepo, entryRepo, eventRepo, boxRepo, type ExportData } from '@/repositories';
 import { toPersianDigits } from '@/lib/jalali';
 import { cn } from '@/lib/utils';
+import { Switch } from '@/components/ui/switch';
+import { Segmented } from '@/components/ui/segmented';
+import { Button } from '@/components/ui/button';
 import {
   RiShieldCheckLine,
   RiArrowLeftSLine,
@@ -87,7 +90,7 @@ const SettingsGroup: React.FC<{
   children: React.ReactNode;
 }> = ({ title, children }) => (
   <section className="space-y-1.5">
-    <h3 className="px-1 text-[10.5px] font-semibold text-muted-foreground/80">{title}</h3>
+    <h3 className="px-1 text-[11.5px] font-semibold text-foreground">{title}</h3>
     <div className="divide-y divide-border/50 overflow-hidden rounded-2xl border border-border/60 bg-card/55">
       {children}
     </div>
@@ -149,24 +152,7 @@ const SettingsSwitch: React.FC<{
   onChange: (checked: boolean) => void;
   label: string;
 }> = ({ checked, onChange, label }) => (
-  <button
-    type="button"
-    role="switch"
-    aria-checked={checked}
-    aria-label={label}
-    onClick={() => onChange(!checked)}
-    className={cn(
-      'relative h-6 w-11 shrink-0 rounded-full p-0.5 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card cursor-pointer',
-      checked ? 'bg-primary' : 'bg-muted-foreground/30'
-    )}
-  >
-    <span
-      className={cn(
-        'block size-5 rounded-full bg-primary-foreground shadow-md transition-transform duration-200',
-        checked ? '-translate-x-5' : 'translate-x-0'
-      )}
-    />
-  </button>
+  <Switch checked={checked} onChange={onChange} label={label} size="md" />
 );
 
 export const ProfileView: React.FC<ProfileViewProps> = ({
@@ -222,12 +208,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const subPageShellClass =
     variant === 'panel'
       ? 'w-full select-none space-y-4 px-4 py-4 animate-in fade-in duration-200 sm:px-5'
-      : 'w-full max-w-md mx-auto flex-1 select-none space-y-4 px-4 pb-28 pt-4 animate-in fade-in duration-200';
+      : 'w-full max-w-[560px] mx-auto flex-1 select-none space-y-4 px-5 pb-28 pt-5 animate-in fade-in duration-200 sm:px-6';
 
   const mainShellClass =
     variant === 'panel'
       ? 'w-full select-none space-y-5 px-4 py-4 animate-in fade-in duration-200 sm:px-5'
-      : 'w-full max-w-md mx-auto flex-1 select-none space-y-5 px-4 pb-28 pt-4 animate-in fade-in duration-200';
+      : 'w-full max-w-[560px] mx-auto flex-1 select-none space-y-6 px-5 pb-28 pt-6 animate-in fade-in duration-200 sm:px-6';
 
   // Keep themeTab in sync with active theme
   useEffect(() => {
@@ -358,7 +344,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
   // Helper for subpage top back button
   const renderSubPageHeader = (title: string) => (
-    <div className="flex items-center gap-2 border-b border-border/60 pb-3">
+    <div className="flex items-center gap-2.5 border-b border-border/60 pb-3.5">
       <button
         type="button"
         onClick={() => setActiveSubPage('main')}
@@ -368,7 +354,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       >
         <RiArrowRightSLine className="size-5" />
       </button>
-      <h2 className="text-sm font-bold text-foreground">{title}</h2>
+      <h2 className="font-darvish text-[18px] font-semibold leading-7 text-foreground">{title}</h2>
     </div>
   );
 
@@ -383,29 +369,23 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
         {/* Dark/Light Mode Segmented Switch */}
         <SettingsGroup title="حالت نمایش">
-          <div className="flex items-center gap-0.5 bg-secondary/30 p-2">
-            {(['dark', 'light'] as ThemeMode[]).map((mode) => (
-              <button
-                key={mode}
-                type="button"
-                aria-pressed={themeTab === mode}
-                onClick={() => {
-                  setThemeTab(mode);
-                  const targetThemes = mode === 'dark' ? DARK_THEMES : LIGHT_THEMES;
-                  if (!targetThemes.some((t) => t.id === currentTheme)) {
-                    onThemeChange?.(targetThemes[0].id);
-                  }
-                }}
-                className={cn(
-                  'h-8 flex-1 rounded-lg text-[11px] font-semibold outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring cursor-pointer',
-                  themeTab === mode
-                    ? 'bg-foreground text-background shadow-xs'
-                    : 'text-muted-foreground hover:text-foreground'
-                )}
-              >
-                {mode === 'dark' ? 'تیره' : 'روشن'}
-              </button>
-            ))}
+          <div className="p-2">
+            <Segmented
+              ariaLabel="حالت نمایش"
+              value={themeTab}
+              onChange={(mode) => {
+                setThemeTab(mode);
+                const targetThemes = mode === 'dark' ? DARK_THEMES : LIGHT_THEMES;
+                if (!targetThemes.some((t) => t.id === currentTheme)) {
+                  onThemeChange?.(targetThemes[0].id);
+                }
+              }}
+              className="w-full [&>button]:flex-1"
+              items={[
+                { value: 'dark', label: 'تیره' },
+                { value: 'light', label: 'روشن' },
+              ]}
+            />
           </div>
         </SettingsGroup>
 
@@ -474,14 +454,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             <p className="text-xs font-bold text-foreground">انتخاب تصویر از کامپیوتر</p>
             <p className="text-[10px] text-muted-foreground mt-0.5">بارگذاری عکس دلخواه از گالری محلی</p>
           </div>
-          <button
-            type="button"
+          <Button
+            variant="primary"
+            size="sm"
             onClick={() => customImageInputRef.current?.click()}
-            className="px-3 py-1.5 rounded-xl bg-primary text-primary-foreground text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer shadow-xs active:scale-95"
           >
-            <RiImageAddLine className="w-4 h-4" />
+            <RiImageAddLine className="size-4" />
             <span>انتخاب فایل</span>
-          </button>
+          </Button>
         </div>
 
         {/* Gallery Grid */}
@@ -579,11 +559,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
         <div className="rounded-2xl border border-border/60 bg-card/55 p-3.5 space-y-3 shadow-2xs">
           <p className="text-xs text-muted-foreground leading-relaxed">
-            صوت‌های پیوسته و طبیعی برای افزایش تمرکز، کاهش استرس و غوطه‌وری در کارها. در حالت فوکوس می‌توانید صدای دلخواه خود را فعال کنید:
+            یک صدای محیطی با ضبط‌های تازه‌تر برای تمرکز عمیق‌تر. در بخش تمرکز می‌توانی شدت باران، رعد، صدای چتر، مرغ دریایی و پرندگان را تنظیم کنی؛ صدا با شروع جلسه پخش و با مکث یا پایان آن قطع می‌شود:
           </p>
 
           <div className="grid grid-cols-2 gap-2.5 pt-1">
-            {AMBIENT_SOUNDS.filter((s) => s.id !== 'none').map((snd) => (
+            {AMBIENT_SOUNDS.map((snd) => (
               <div
                 key={snd.id}
                 className="p-3 rounded-xl border border-border/70 bg-secondary/40 flex items-center gap-2.5"
@@ -620,14 +600,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           </div>
 
           <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
-            <button
-              type="button"
-              onClick={handleExportBackup}
-              className="flex-1 py-2.5 px-3.5 rounded-xl bg-primary text-primary-foreground text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer shadow-xs active:scale-95"
-            >
-              <RiDownload2Line className="w-4 h-4" />
+            <Button variant="primary" size="md" onClick={handleExportBackup} className="flex-1">
+              <RiDownload2Line className="size-4" />
               <span>دانلود نسخه پشتیبان (JSON)</span>
-            </button>
+            </Button>
 
             <button
               type="button"
@@ -751,18 +727,19 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 rows={4}
                 className="w-full p-3 rounded-xl bg-secondary/60 border border-border text-xs text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-primary resize-none"
               />
-              <button
-                type="button"
+              <Button
+                variant="primary"
+                size="md"
+                className="w-full"
                 disabled={!feedbackText.trim()}
                 onClick={() => {
                   setFeedbackSent(true);
                   setFeedbackText('');
                 }}
-                className="w-full py-2.5 px-4 rounded-xl bg-primary text-primary-foreground text-xs font-bold transition cursor-pointer disabled:opacity-40 flex items-center justify-center gap-1.5 shadow-xs active:scale-95"
               >
-                <RiSendPlane2Line className="w-4 h-4" />
+                <RiSendPlane2Line className="size-4" />
                 <span>ارسال پیام</span>
-              </button>
+              </Button>
             </div>
           )}
         </div>
@@ -813,13 +790,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           ) : (
             <div className="text-center py-4 space-y-3">
               <p className="text-xs text-muted-foreground">شما در حال حاضر وارد حساب خود نشده‌اید.</p>
-              <button
-                type="button"
-                onClick={onOpenAuthModal}
-                className="px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-bold transition cursor-pointer shadow-xs active:scale-95"
-              >
+              <Button variant="primary" size="md" onClick={onOpenAuthModal}>
                 ورود یا ثبت‌نام
-              </button>
+              </Button>
             </div>
           )}
         </div>
@@ -860,7 +833,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     <div className={mainShellClass} dir="rtl">
       {variant === 'page' && (
         <div className="flex items-center justify-between pb-1">
-          <h1 className="font-darvish text-xl font-bold leading-tight text-foreground">
+          <h1 className="font-darvish text-[22px] font-semibold leading-8 tracking-normal text-foreground sm:text-[24px]">
             تنظیمات
           </h1>
           {onBackToToday && (
@@ -995,30 +968,17 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             title="موقعیت پنجره"
             description="محل قرارگیری کادر برنامه روی نمایشگر"
             trailing={
-              <div className="flex shrink-0 items-center gap-0.5 rounded-lg border border-border/60 bg-secondary/40 p-0.5">
-                {(
-                  [
-                    { value: 'right', label: 'راست' },
-                    { value: 'center', label: 'وسط' },
-                    { value: 'left', label: 'چپ' },
-                  ] as const
-                ).map((option) => (
-                  <button
-                    key={option.value}
-                    type="button"
-                    onClick={() => onDesktopPositionChange?.(option.value)}
-                    aria-pressed={desktopPosition === option.value}
-                    className={cn(
-                      'rounded-md px-2 py-1 text-[10.5px] font-medium transition-colors cursor-pointer',
-                      desktopPosition === option.value
-                        ? 'bg-foreground text-background shadow-xs'
-                        : 'text-muted-foreground hover:text-foreground'
-                    )}
-                  >
-                    {option.label}
-                  </button>
-                ))}
-              </div>
+              <Segmented
+                ariaLabel="موقعیت پنجره"
+                variant="boxed"
+                value={desktopPosition}
+                onChange={(next) => onDesktopPositionChange?.(next)}
+                items={[
+                  { value: 'right', label: 'راست' },
+                  { value: 'center', label: 'وسط' },
+                  { value: 'left', label: 'چپ' },
+                ]}
+              />
             }
           />
         )}

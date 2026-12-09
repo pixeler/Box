@@ -38,6 +38,9 @@ export interface Task {
   migrated_from_id?: string; // زنجیره‌ی تاریخچه‌ی migrate
   pinned?: boolean;
   reminder?: string | null;
+  location?: string;
+  /** The note where this task was created inline, for live two-way sync. */
+  source_note_id?: string | null;
   subtasks?: Subtask[]; // زیرکارهای داخل همان تسک
   linked_note_ids?: string[]; // یادداشت‌های مرتبط با این تسک
   /** Column of the owning project's board, when it has one. */
@@ -52,10 +55,15 @@ export interface Task {
 export interface EventItem {
   id: string;
   entry_id: string | null;
+  box_id?: string | null;
   title: string;
   start_at: string; // زمان شروع مثلا 12:00 یا تاریخ-زمان
   end_at?: string;
   recurrence_rule?: string; // مثلا «هر روز» یا «هر هفته»
+  location?: string;
+  notes?: string;
+  reminder?: string | null;
+  linked_note_ids?: string[];
   tag_ids: string[];
   created_at: string;
   updated_at: string;
@@ -65,7 +73,7 @@ export interface Note {
   id: string;
   entry_id: string | null;
   box_id?: string | null; // شناسه باکس متعلق به آن
-  type: "note" | "idea";
+  type: "note" | "idea" | "link";
   title: string;
   body: string;
   /** BlockNote block JSON; keeps custom blocks (like embedded tasks) intact. */
@@ -73,8 +81,14 @@ export interface Note {
   description?: string;
   color?: string; // pastel color hex code or class
   icon?: string; // emoji shown above the title, Notion-style
-  cover?: string; // note color preset id from noteTheme, or an image data URL
+  cover?: string; // note cover image path, color preset id from noteTheme, or an image data URL
+  background?: string; // full-page backdrop behind the floating note sheet (image path, preset id, or data URL)
   date_key?: string; // e.g. "1404/10/30"
+  reminder?: string | null;
+  url?: string; // Save-for-later URL when type === 'link'
+  url_domain?: string;
+  url_image?: string;
+  linked_event_ids?: string[];
   tag_ids: string[];
   pinned?: boolean;
   created_at: string;
@@ -109,6 +123,29 @@ export interface Tag {
 export type BoxKind = 'folder' | 'project' | 'goal';
 export type BoxStatus = 'idea' | 'active' | 'paused' | 'done';
 export type BoardColor = 'gray' | 'blue' | 'amber' | 'green' | 'rose';
+export type BoxViewLayout = 'cards' | 'list' | 'table' | 'board';
+
+export interface BoxFilterRule {
+  /** 'assigned' = items with this box_id; 'smart' = global filter; 'hybrid' = both. */
+  scope: 'assigned' | 'smart' | 'hybrid';
+  includeSubBoxes?: boolean;
+  itemTypes?: Array<'task' | 'note' | 'event' | 'link'>;
+  tagIds?: string[];
+  statuses?: ItemStatus[];
+  priority?: Array<1 | 2 | 3>;
+  dateRange?: 'all' | 'today' | 'upcoming' | 'overdue' | 'unscheduled';
+}
+
+export interface BoxViewConfig {
+  id: string;
+  title: string;
+  layout: BoxViewLayout;
+  filter?: BoxFilterRule;
+  groupBy?: 'none' | 'status' | 'priority' | 'tag' | 'date' | 'type' | 'box';
+  sortBy?: 'manual' | 'updated' | 'created' | 'due_date' | 'priority' | 'title';
+  sortDir?: 'asc' | 'desc';
+  visibleProperties?: string[];
+}
 
 export interface BoardColumn {
   id: string;
@@ -129,12 +166,18 @@ export interface Box {
   manual_progress?: number;
   board_columns?: BoardColumn[];
   image: string; // e.g. "/Boxs/Box 1.png"
+  cover?: string;
+  background?: string;
   icon?: string; // e.g. "RiSunLine", "RiYoutubeLine"
   icon_color?: string;
   badge_icon?: string; // e.g. "RiGroupLine"
   badge_color?: string;
   description?: string;
   color?: string; // e.g. color preset or hex
+  filter_rule?: BoxFilterRule;
+  views?: BoxViewConfig[];
+  default_view_id?: string;
+  is_system?: boolean;
   order?: number;
   created_at: string;
   updated_at: string;

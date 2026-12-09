@@ -1,53 +1,144 @@
 import React from 'react';
+import {
+  RiDeleteBinLine,
+  RiEditLine,
+  RiFolderAddLine,
+  RiFolderOpenLine,
+  RiMoreLine,
+} from '@remixicon/react';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import {
+  noteMenuContentClass,
+  noteMenuDangerClass,
+  noteMenuItemClass,
+} from './noteMenu';
+import { cn } from '@/lib/utils';
 
 interface FolderTileProps {
   title: string;
-  meta: string;
+  countLabel: string;
   thumbnail: React.ReactNode;
   onOpen: () => void;
+  onCreateSubfolder?: () => void;
+  onEdit?: () => void;
+  onDelete?: () => void;
   isDropTarget?: boolean;
-  onDragOverNote?: (e: React.DragEvent) => void;
-  onDragLeaveNote?: () => void;
-  onDropNote?: (e: React.DragEvent) => void;
+  onDragStartFolder?: (e: React.DragEvent) => void;
+  onDragOverItem?: (e: React.DragEvent) => void;
+  onDragLeaveItem?: () => void;
+  onDropItem?: (e: React.DragEvent) => void;
 }
 
 /**
- * One folder in the file-manager grid: the box artwork sits on top with the
- * folder name underneath, like a desktop folder. The whole tile opens it; a
- * note can be dropped anywhere on it. Folder commands live in the toolbar.
+ * Minimal file-explorer folder row/tile: box icon, folder name, subtle count,
+ * drag-and-drop support for both notes and subfolders, and hover menu.
  */
 export const FolderTile: React.FC<FolderTileProps> = ({
   title,
-  meta,
+  countLabel,
   thumbnail,
   onOpen,
+  onCreateSubfolder,
+  onEdit,
+  onDelete,
   isDropTarget = false,
-  onDragOverNote,
-  onDragLeaveNote,
-  onDropNote,
+  onDragStartFolder,
+  onDragOverItem,
+  onDragLeaveItem,
+  onDropItem,
 }) => (
-  <button
-    type="button"
-    onClick={onOpen}
+  <div
+    role="button"
+    tabIndex={0}
     title={title}
-    onDragOver={onDragOverNote}
-    onDragLeave={onDragLeaveNote}
-    onDrop={onDropNote}
-    className={`folder-tile group/folder flex min-h-[136px] w-full min-w-0 flex-col items-center justify-center gap-1.5 rounded-xl border px-2 py-3 text-center outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-card ${
+    draggable={Boolean(onDragStartFolder)}
+    onDragStart={onDragStartFolder}
+    onClick={onOpen}
+    onKeyDown={(e) => {
+      if (e.target !== e.currentTarget) return;
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        onOpen();
+      }
+    }}
+    onDragOver={onDragOverItem}
+    onDragLeave={onDragLeaveItem}
+    onDrop={onDropItem}
+    className={cn(
+      'folder-tile group/folder relative flex h-12 w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-[14px] border px-2.5 text-right outline-none transition-colors select-none focus-visible:ring-2 focus-visible:ring-ring',
       isDropTarget
-        ? 'border-primary/60 bg-primary/5 ring-2 ring-primary/20'
-        : 'border-border/60 bg-card hover:border-border hover:bg-secondary/40'
-    }`}
+        ? 'border-primary/60 bg-primary/10 ring-2 ring-primary/20'
+        : 'border-border/50 bg-card hover:border-border hover:bg-secondary/45'
+    )}
   >
-    <span className="flex h-16 w-16 shrink-0 items-center justify-center sm:h-[72px] sm:w-[72px]">
+    <span className="flex size-8 shrink-0 items-center justify-center rounded-[8px] bg-secondary/45 p-0.5">
       {thumbnail}
     </span>
 
-    <span className="block w-full truncate text-[12.5px] font-medium leading-5 text-foreground">
+    <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground">
       {title}
     </span>
-    <span className="block w-full truncate text-[10.5px] leading-4 text-muted-foreground">
-      {meta}
-    </span>
-  </button>
+
+    {countLabel && (
+      <span className="shrink-0 text-[11px] tabular-nums text-subtle group-hover/folder:hidden">
+        {countLabel}
+      </span>
+    )}
+
+    {(onCreateSubfolder || onEdit || onDelete) && (
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            aria-label={`گزینه‌های ${title}`}
+            onClick={(e) => e.stopPropagation()}
+            className="hidden size-7 shrink-0 items-center justify-center rounded-full text-subtle transition-colors hover:bg-secondary hover:text-foreground focus-visible:flex group-hover/folder:flex data-[state=open]:flex"
+          >
+            <RiMoreLine className="size-4" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="end"
+          sideOffset={6}
+          className={`${noteMenuContentClass} w-44`}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <DropdownMenuItem className={noteMenuItemClass} onClick={onOpen}>
+            <RiFolderOpenLine className="size-3.5 text-muted-foreground" />
+            <span>باز کردن</span>
+          </DropdownMenuItem>
+          {onCreateSubfolder && (
+            <DropdownMenuItem className={noteMenuItemClass} onClick={onCreateSubfolder}>
+              <RiFolderAddLine className="size-3.5 text-muted-foreground" />
+              <span>زیرپوشه</span>
+            </DropdownMenuItem>
+          )}
+          {onEdit && (
+            <DropdownMenuItem className={noteMenuItemClass} onClick={onEdit}>
+              <RiEditLine className="size-3.5 text-muted-foreground" />
+              <span>ویرایش</span>
+            </DropdownMenuItem>
+          )}
+          {onDelete && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                className={`${noteMenuItemClass} ${noteMenuDangerClass}`}
+                onClick={onDelete}
+              >
+                <RiDeleteBinLine className="size-3.5" />
+                <span>حذف</span>
+              </DropdownMenuItem>
+            </>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    )}
+  </div>
 );

@@ -2,15 +2,14 @@ import React, { useMemo, useState } from 'react';
 import type { Box, BoardColor, BoardColumn, Task } from '@/types/models';
 import { boxRepo, taskRepo } from '@/repositories';
 import { toast } from '@/lib/toast';
-import { formatTaskDateDisplay, toPersianDigits } from '@/lib/jalali';
+import { toPersianDigits } from '@/lib/jalali';
 import { cn } from '@/lib/utils';
+import { TaskItemRow } from '@/components/stream/TaskItemRow';
 import { boxBoardColumns, defaultBoardColumns, projectTasksOf } from '@/lib/projectProgress';
 import {
   RiAddLine,
-  RiCalendarEventLine,
   RiCheckLine,
   RiCloseLine,
-  RiDragMove2Line,
 } from '@remixicon/react';
 
 interface ProjectBoardProps {
@@ -32,9 +31,9 @@ const COLUMN_COLOR: Record<BoardColor, string> = {
 const dueKey = (task: Task) => task.due_date || '9999/99/99';
 
 /**
- * A board that belongs to one project, with columns the person names. Cards
- * carry only what a board needs: the title, the date, and a drag handle. A
- * column marked as done completes a card when it lands there; the rest are
+ * A board that belongs to one project, with columns the person names. Its
+ * cards are the app's single task card, so a project never invents its own.
+ * A column marked as done completes a card when it lands there; the rest are
  * just stages.
  */
 export const ProjectBoard: React.FC<ProjectBoardProps> = ({
@@ -294,48 +293,25 @@ export const ProjectBoard: React.FC<ProjectBoardProps> = ({
               </div>
 
               <div className="flex flex-1 flex-col gap-1.5">
-                {list.map((task) => {
-                  const due = formatTaskDateDisplay(task.due_date, undefined, false, task.due_time);
-                  return (
-                    <button
-                      key={task.id}
-                      type="button"
-                      draggable
-                      onDragStart={(event) => {
-                        event.dataTransfer.effectAllowed = 'move';
-                        event.dataTransfer.setData('text/plain', task.id);
-                        event.dataTransfer.setData('application/x-task-id', task.id);
-                        setDraggingId(task.id);
-                      }}
-                      onDragEnd={() => setDraggingId(null)}
-                      onClick={() => onOpenTask(task)}
-                      className={cn(
-                        'group/card w-full cursor-grab rounded-lg border border-border/50 bg-card p-2 text-right shadow-xs transition-colors hover:border-border active:cursor-grabbing',
-                        draggingId === task.id && 'opacity-50'
-                      )}
-                    >
-                      <div className="flex items-start gap-1">
-                        <RiDragMove2Line className="mt-0.5 size-3 shrink-0 text-muted-foreground/30" />
-                        <p
-                          className={cn(
-                            'min-w-0 flex-1 break-words text-[12px] font-medium leading-5',
-                            task.status === 'done'
-                              ? 'text-muted-foreground line-through'
-                              : 'text-foreground'
-                          )}
-                        >
-                          {task.title}
-                        </p>
-                      </div>
-                      {due && (
-                        <span className="mt-1 inline-flex items-center gap-1 rounded bg-foreground/[0.05] px-1 py-0.5 text-[9.5px] text-muted-foreground">
-                          <RiCalendarEventLine className="size-2.5" />
-                          {due}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
+                {/* The shared task card: a board card is never a second design. */}
+                {list.map((task) => (
+                  <TaskItemRow
+                    key={task.id}
+                    task={task}
+                    isLast
+                    draggable
+                    className={draggingId === task.id ? 'opacity-50' : undefined}
+                    onDragStart={(event) => {
+                      event.dataTransfer.effectAllowed = 'move';
+                      event.dataTransfer.setData('text/plain', task.id);
+                      event.dataTransfer.setData('application/x-task-id', task.id);
+                      setDraggingId(task.id);
+                    }}
+                    onDragEnd={() => setDraggingId(null)}
+                    onStatusChanged={onChanged}
+                    onOpen={onOpenTask}
+                  />
+                ))}
 
                 {addingTaskTo === column.id ? (
                   <form

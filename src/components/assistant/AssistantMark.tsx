@@ -1,10 +1,9 @@
-import React, { useId } from 'react';
+import React from 'react';
 
 /**
- * The assistant's body: a plain rounded-square box with a cartoon face, after
- * the app's own box icon. Inline SVG plus CSS keyframes give it a small set of
- * acts — it bobs, blinks, thinks, nods, winks, grins and sulks — with no image
- * assets and no extra decoration on the box itself.
+ * The assistant character: built directly on the app's own 3D kraft Box icon
+ * (`/Boxs/assistant-box.png`) with an animated expressive face (eyes, cheeks
+ * and mouth/lips) seated naturally on the box lid.
  */
 export type AssistantMood =
   | 'idle'
@@ -27,14 +26,14 @@ interface AssistantMarkProps {
 
 const eyeLook: Record<AssistantMood, { dx: number; dy: number }> = {
   idle: { dx: 0, dy: 0 },
-  curious: { dx: 1.5, dy: -0.7 },
-  thinking: { dx: -1.2, dy: -1.9 },
-  typing: { dx: -1.4, dy: 1.1 },
+  curious: { dx: 1.4, dy: -0.7 },
+  thinking: { dx: -1.4, dy: -1.8 },
+  typing: { dx: -1.2, dy: 1.2 },
   happy: { dx: 0, dy: -0.6 },
   grin: { dx: 0, dy: -0.8 },
-  sleepy: { dx: 0, dy: 1.2 },
-  wink: { dx: 0.6, dy: -0.4 },
-  nod: { dx: 0, dy: 0.4 },
+  sleepy: { dx: 0, dy: 1.0 },
+  wink: { dx: 0.5, dy: -0.4 },
+  nod: { dx: 0, dy: 0.5 },
   oops: { dx: 0, dy: 0 },
 };
 
@@ -51,20 +50,28 @@ const ACT_CLASSES: Partial<Record<AssistantMood, string>> = {
   sleepy: 'assistant-mark--bob',
 };
 
+const INK = '#281b10';
+const CHEEK = '#de6f59';
+const TONGUE = '#e37868';
+
 export const AssistantMark: React.FC<AssistantMarkProps> = ({
   className,
   mood,
   awake = false,
 }) => {
-  const uid = useId().replace(/:/g, '');
-  const gradientId = `assistant-box-${uid}`;
-  const grainId = `assistant-grain-${uid}`;
-  const clipId = `assistant-clip-${uid}`;
   const resolved: AssistantMood = mood ?? (awake ? 'thinking' : 'idle');
   const look = eyeLook[resolved];
   const asleep = resolved === 'sleepy';
   const winking = resolved === 'wink';
-  const eyeRadius = resolved === 'curious' || resolved === 'oops' ? 2.8 : 2.4;
+  const wideEyes = resolved === 'curious' || resolved === 'oops';
+  const rx = wideEyes ? 3.25 : 2.95;
+  const ry = wideEyes ? 3.55 : 3.25;
+  const cheekOpacity =
+    resolved === 'happy' || resolved === 'grin' || resolved === 'wink'
+      ? 0.44
+      : asleep || resolved === 'thinking' || resolved === 'oops'
+      ? 0.16
+      : 0.28;
 
   return (
     <svg
@@ -77,126 +84,190 @@ export const AssistantMark: React.FC<AssistantMarkProps> = ({
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
     >
-      <defs>
-        <linearGradient id={gradientId} x1="14" y1="12" x2="50" y2="56" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#e2c6a2" />
-          <stop offset="0.55" stopColor="#cfa878" />
-          <stop offset="1" stopColor="#b98c5d" />
-        </linearGradient>
-        <clipPath id={clipId}>
-          <rect x="11.5" y="11.5" width="41" height="41" rx="6" />
-        </clipPath>
-        {/* Kraft paper: close, even speckle, no pattern that would read as a
-            printed texture at this size. */}
-        <filter id={grainId} x="0" y="0" width="100%" height="100%" colorInterpolationFilters="sRGB">
-          <feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="3" stitchTiles="stitch" />
-          <feColorMatrix type="saturate" values="0" />
-        </filter>
-      </defs>
-
-      {/* A small carton frame; the face keeps its own size inside it. */}
-      <rect x="11.5" y="11.5" width="41" height="41" rx="6" fill={`url(#${gradientId})`} />
-      <g clipPath={`url(#${clipId})`} opacity="0.16" style={{ mixBlendMode: 'multiply' }}>
-        <rect x="11.5" y="11.5" width="41" height="41" filter={`url(#${grainId})`} />
-      </g>
-      <rect
-        x="12.4"
-        y="12.4"
-        width="39.2"
-        height="39.2"
-        rx="4.8"
-        stroke="#ffffff"
-        strokeOpacity="0.22"
-        strokeWidth="1.4"
+      {/* The app's own 3D kraft box icon */}
+      <image
+        href="/Boxs/assistant-box.png"
+        x="0"
+        y="0"
+        width="64"
+        height="64"
+        preserveAspectRatio="xMidYMid meet"
       />
 
-      {/* The face is centred in the box, not sunk toward the bottom edge. */}
-      <g className="assistant-mark__face" transform="translate(0 -3.8)">
-        <g className="assistant-mark__eyes" transform={`translate(${look.dx} ${look.dy})`}>
-          {asleep ? (
-            <g stroke="#33261a" strokeWidth="2.2" strokeLinecap="round">
-              <path d="M23.6 35.6q2.1 -2.1 4.2 0" />
-              <path d="M36.2 35.6q2.1 -2.1 4.2 0" />
-            </g>
-          ) : winking ? (
-            <>
-              <circle cx="25.7" cy="35.2" r={eyeRadius} fill="#33261a" />
-              <path d="M36.4 35.4h4.4" stroke="#33261a" strokeWidth="2.2" strokeLinecap="round" />
-            </>
-          ) : (
-            <>
-              <circle cx="25.7" cy="35.2" r={eyeRadius} fill="#33261a" />
-              <circle cx="38.3" cy="35.2" r={eyeRadius} fill="#33261a" />
-            </>
-          )}
+      {/* Face seated naturally on the flat top lid (y ≈ 4..44, center x ≈ 31.6) */}
+      <g className="assistant-mark__face">
+        {/* Soft warm cheeks */}
+        <g fill={CHEEK} opacity={cheekOpacity} style={{ transition: 'opacity 200ms ease' }}>
+          <ellipse cx="16.4" cy="27.8" rx="3.3" ry="1.8" />
+          <ellipse cx="46.8" cy="27.8" rx="3.3" ry="1.8" />
         </g>
 
+        {/* Eyes with smooth look-direction (outer) and organic blinking (inner) */}
+        <g
+          style={{
+            transform: `translate(${look.dx}px, ${look.dy}px)`,
+            transition: 'transform 220ms cubic-bezier(0.16, 1, 0.3, 1)',
+          }}
+        >
+          <g className="assistant-mark__eyes">
+            {asleep ? (
+              <g stroke={INK} strokeWidth="2.35" strokeLinecap="round">
+                <path d="M19.4 23.2c1.6 2.1 4.6 2.1 6.2 0" />
+                <path d="M37.6 23.2c1.6 2.1 4.6 2.1 6.2 0" />
+              </g>
+            ) : winking ? (
+              <>
+                <g>
+                  <ellipse cx="22.5" cy="22.8" rx={rx} ry={ry} fill={INK} />
+                  <circle cx="21.4" cy="21.5" r="1.05" fill="#fffaf2" opacity="0.88" />
+                  <circle cx="23.7" cy="24.0" r="0.45" fill="#fffaf2" opacity="0.55" />
+                </g>
+                <path
+                  d="M37.4 23.6c1.5-2.5 4.9-2.5 6.4 0"
+                  stroke={INK}
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                />
+              </>
+            ) : (
+              <>
+                <g>
+                  <ellipse cx="22.5" cy="22.8" rx={rx} ry={ry} fill={INK} />
+                  <circle cx="21.4" cy="21.5" r="1.05" fill="#fffaf2" opacity="0.88" />
+                  <circle cx="23.7" cy="24.0" r="0.45" fill="#fffaf2" opacity="0.55" />
+                </g>
+                <g>
+                  <ellipse cx="40.7" cy="22.8" rx={rx} ry={ry} fill={INK} />
+                  <circle cx="39.6" cy="21.5" r="1.05" fill="#fffaf2" opacity="0.88" />
+                  <circle cx="41.9" cy="24.0" r="0.45" fill="#fffaf2" opacity="0.55" />
+                </g>
+              </>
+            )}
+          </g>
+        </g>
+
+        {/* Expressive mouth & subtle lower lip */}
         {resolved === 'happy' && (
-          <path
-            d="M25.6 39.8c1.9 4.6 10.8 4.6 12.8 0"
-            stroke="#33261a"
-            strokeWidth="2.4"
-            strokeLinecap="round"
-            fill="#33261a"
-            fillOpacity="0.85"
-          />
+          <g>
+            <path
+              d="M25.0 29.8c1.8 5.8 11.4 5.8 13.2 0a1.1 1.1 0 0 0-1.1-1.3H26.1a1.1 1.1 0 0 0-1.1 1.3Z"
+              fill={INK}
+            />
+            <path d="M28.4 33.4c1.6-1.4 4.8-1.4 6.4 0-1.7 1.4-4.7 1.4-6.4 0Z" fill={TONGUE} />
+          </g>
         )}
+
+        {resolved === 'grin' && (
+          <g>
+            <path
+              d="M24.2 29.4c2.1 6.7 12.7 6.7 14.8 0a1.0 1.0 0 0 0-1.0-1.2H25.2a1.0 1.0 0 0 0-1.0 1.2Z"
+              fill={INK}
+            />
+            <path d="M26.6 29.2h10.0c-.4 1.3-1.4 1.8-5.0 1.8s-4.6-.5-5.0-1.8Z" fill="#fffaf2" opacity="0.9" />
+            <path d="M28.5 33.7c1.6-1.2 4.6-1.2 6.2 0-1.7 1.3-4.5 1.3-6.2 0Z" fill={TONGUE} />
+          </g>
+        )}
+
         {resolved === 'wink' && (
+          <g>
+            <path
+              d="M26.6 30.2c2.1 3.2 8.2 3.1 10.2-0.3"
+              stroke={INK}
+              strokeWidth="2.35"
+              strokeLinecap="round"
+            />
+            <path
+              d="M29.7 33.6c1.2 0.6 2.8 0.6 4.0 0"
+              stroke={INK}
+              strokeOpacity="0.32"
+              strokeWidth="1.35"
+              strokeLinecap="round"
+            />
+          </g>
+        )}
+
+        {resolved === 'nod' && (
+          <g>
+            <path
+              d="M27.0 30.4c2.0 2.7 7.2 2.7 9.2 0"
+              stroke={INK}
+              strokeWidth="2.35"
+              strokeLinecap="round"
+            />
+            <path
+              d="M29.6 33.6c1.2 0.6 2.8 0.6 4.0 0"
+              stroke={INK}
+              strokeOpacity="0.3"
+              strokeWidth="1.3"
+              strokeLinecap="round"
+            />
+          </g>
+        )}
+
+        {resolved === 'curious' && (
+          <g>
+            <ellipse cx="31.6" cy="31.4" rx="2.6" ry="3.1" fill={INK} />
+            <ellipse cx="31.6" cy="32.7" rx="1.4" ry="0.9" fill={TONGUE} opacity="0.85" />
+          </g>
+        )}
+
+        {resolved === 'thinking' && (
           <path
-            d="M27.4 40.8c1.7 2.6 7.5 2.6 9.2 0"
-            stroke="#33261a"
+            d="M28.2 31.6c1.9-1.0 4.9-1.0 6.8 0"
+            stroke={INK}
             strokeWidth="2.3"
             strokeLinecap="round"
           />
         )}
-        {resolved === 'nod' && (
-          <path d="M27.8 41c1.8 2 6.6 2 8.4 0" stroke="#33261a" strokeWidth="2.3" strokeLinecap="round" />
+
+        {resolved === 'typing' && (
+          <g>
+            <ellipse cx="31.6" cy="31.6" rx="2.0" ry="2.4" fill={INK} />
+            <ellipse cx="31.6" cy="32.6" rx="1.0" ry="0.65" fill={TONGUE} opacity="0.8" />
+          </g>
         )}
-        {resolved === 'curious' && (
-          <ellipse cx="32" cy="41.4" rx="2.2" ry="2.6" fill="#33261a" />
-        )}
-        {resolved === 'thinking' && (
-          <path d="M28.6 41.6h6.8" stroke="#33261a" strokeWidth="2.2" strokeLinecap="round" />
-        )}
-        {resolved === 'typing' && <ellipse cx="32" cy="41.8" rx="1.7" ry="2.2" fill="#33261a" />}
-        {resolved === 'grin' && (
-          <path
-            d="M25.6 39.6c2.2 5.8 10.6 5.8 12.8 0z"
-            fill="#33261a"
-            stroke="#33261a"
-            strokeWidth="1.6"
-            strokeLinejoin="round"
-          />
-        )}
+
         {resolved === 'oops' && (
           <path
-            d="M26.8 42.6q2.6 -2 5.2 0t5.2 0"
-            stroke="#33261a"
-            strokeWidth="2.1"
+            d="M26.2 32.0q2.7-2.2 5.4 0t5.4 0"
+            stroke={INK}
+            strokeWidth="2.25"
             strokeLinecap="round"
           />
         )}
-        {(resolved === 'idle' || resolved === 'sleepy') && (
+
+        {resolved === 'sleepy' && (
           <path
-            d={asleep ? 'M29 41.8h6' : 'M27.8 40.4c2.2 2.9 6.2 2.9 8.4 0'}
-            stroke="#33261a"
+            d="M28.8 31.6c1.6 1.1 4.0 1.1 5.6 0"
+            stroke={INK}
             strokeWidth="2.2"
             strokeLinecap="round"
           />
         )}
 
-        {(resolved === 'happy' || resolved === 'wink' || resolved === 'grin') && (
-          <g fill="#e8927c" opacity="0.4">
-            <ellipse cx="21.6" cy="39" rx="2.6" ry="1.7" />
-            <ellipse cx="42.4" cy="39" rx="2.6" ry="1.7" />
+        {resolved === 'idle' && (
+          <g>
+            <path
+              d="M26.6 30.2c2.2 3.1 7.8 3.1 10.0 0"
+              stroke={INK}
+              strokeWidth="2.35"
+              strokeLinecap="round"
+            />
+            <path
+              d="M29.6 33.7c1.2 0.65 2.8 0.65 4.0 0"
+              stroke={INK}
+              strokeOpacity="0.32"
+              strokeWidth="1.35"
+              strokeLinecap="round"
+            />
           </g>
         )}
       </g>
 
       {asleep && (
-        <g fill="#ffffff" opacity="0.8">
-          <circle cx="47" cy="19" r="2" />
-          <circle cx="50.5" cy="15" r="1.3" />
+        <g fill="#ffffff" opacity="0.82">
+          <circle cx="49" cy="14" r="2.1" />
+          <circle cx="53.2" cy="9.6" r="1.35" />
         </g>
       )}
     </svg>

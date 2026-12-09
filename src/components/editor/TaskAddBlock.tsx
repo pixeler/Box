@@ -1,12 +1,12 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createReactBlockSpec } from '@blocknote/react';
 import type { BlockNoteEditor } from '@blocknote/core';
 import type { Task } from '@/types/models';
-import { taskRepo } from '@/repositories';
+import { tagRepo, taskRepo } from '@/repositories';
+import { parseQuickTaskInput } from '@/lib/quickTaskParser';
 import { buildTaskGroups } from '@/lib/taskGroups';
 import { getTodayJalaliKey } from '@/lib/jalali';
 import { TaskItemRow } from '@/components/stream/TaskItemRow';
-import { QuickCaptureInput } from '@/components/capture/QuickCaptureInput';
 import { RiAddLine } from '@remixicon/react';
 import { keepKeyboardInTheNote, swallowTypingKeys } from './keyGuards';
 import { getDraggedNoteTaskId, hasNoteTaskDrag } from '@/lib/noteTaskDrag';
@@ -18,30 +18,102 @@ export interface TaskAddRowProps {
 }
 
 /**
- * The "add task" row under a task list in a note. It expands into the same
- * composer used by the calendar, so every task property is available in place.
+ * The "add task" row under a task list in a note: one plain line. A title and
+ * Enter is enough; `امروز` / `#برچسب` / `!` still work inside the title, which
+ * keeps the row quiet instead of opening the full composer in the note.
  */
 export const TaskAddRow: React.FC<TaskAddRowProps> = ({ dueDate, onCreated }) => {
   const [expanded, setExpanded] = useState(false);
+  const [title, setTitle] = useState('');
+  const [saving, setSaving] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
   const dateKey = dueDate || getTodayJalaliKey();
+
+  useEffect(() => {
+    if (!expanded) return;
+    const timer = window.setTimeout(() => inputRef.current?.focus(), 30);
+    return () => window.clearTimeout(timer);
+  }, [expanded]);
+
+  const submit = async () => {
+    const raw = title.trim();
+    if (!raw || saving) return;
+    setSaving(true);
+    try {
+      const parsed = parseQuickTaskInput(raw);
+      const tagIds: string[] = [];
+      for (const name of parsed.tagNames) {
+        try {
+          const tag = await tagRepo.getOrCreate(name, 'inline');
+          if (tag && !tagIds.includes(tag.id)) tagIds.push(tag.id);
+        } catch (err) {
+          console.error('Failed to add a tag from the note task row:', err);
+        }
+      }
+      const task = await taskRepo.create({
+        entry_id: null,
+        box_id: null,
+        title: parsed.cleanTitle.trim() || raw,
+        status: 'open',
+        due_date: parsed.dueDate ?? dateKey,
+        duration_minutes: parsed.durationMinutes,
+        priority: parsed.priority,
+        tag_ids: tagIds,
+      });
+      setTitle('');
+      onCreated(task.id);
+      inputRef.current?.focus({ preventScroll: true });
+    } catch (err) {
+      console.error('Failed to create a task from the note row:', err);
+    } finally {
+      setSaving(false);
+    }
+  };
 
   if (expanded) {
     return (
       <div
         contentEditable={false}
         dir="rtl"
-        className="my-1"
+        className="my-0.5"
         onKeyDownCapture={swallowTypingKeys}
         onMouseDownCapture={keepKeyboardInTheNote}
       >
-        <QuickCaptureInput
-          variant="inline"
-          currentSelectedDateKey={dateKey}
-          onItemCreated={(taskId) => {
-            if (taskId) onCreated(taskId);
-          }}
-          onClose={() => setExpanded(false)}
-        />
+        <div className="flex w-full items-center gap-1.5 rounded-lg border border-border/60 bg-secondary/20 px-2 py-1">
+          <RiAddLine className="size-3.5 shrink-0 text-muted-foreground" />
+          <input
+            ref={inputRef}
+            value={title}
+            onChange={(event) => setTitle(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                event.stopPropagation();
+                void submit();
+                return;
+              }
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                event.stopPropagation();
+                setTitle('');
+                setExpanded(false);
+              }
+            }}
+            placeholder="کار جدید… (امروز، #برچسب، !)"
+            aria-label="عنوان تسک جدید"
+            className="min-w-0 flex-1 bg-transparent text-[12px] text-foreground outline-none placeholder:text-muted-foreground/60"
+          />
+          {title.trim() && (
+            <button
+              type="button"
+              tabIndex={-1}
+              onClick={() => void submit()}
+              className="shrink-0 rounded-md bg-foreground px-2 py-0.5 text-[10.5px] font-medium text-background transition-opacity hover:opacity-90 cursor-pointer"
+            >
+              ثبت
+            </button>
+          )}
+        </div>
       </div>
     );
   }
@@ -65,7 +137,7 @@ export const TaskAddRow: React.FC<TaskAddRowProps> = ({ dueDate, onCreated }) =>
         <RiAddLine className="size-3.5 shrink-0" />
         <span className="text-[12px]">افزودن تسک</span>
         <span className="mr-auto text-[10px] text-muted-foreground/60">
-          تاریخ، اولویت، برچسب و بیشتر
+          امروز، #برچسب، !
         </span>
       </button>
     </div>

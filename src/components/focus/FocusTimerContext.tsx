@@ -4,7 +4,15 @@ import type { FocusSession } from '@/types/models';
 import { getTodayJalaliKey, toPersianDigits } from '@/lib/jalali';
 import { playFocusFinishSound, playFocusStartSound } from '@/lib/sound';
 import { notifyFocus, setTaskbarTimerBadge } from '@/lib/focusDesktop';
-import { AMBIENT_SOUNDS, type AmbientSoundId } from './ambientSounds';
+import { desktop } from '@/lib/desktop';
+import { AmbientAudioEngine } from '@/lib/ambientAudio';
+import {
+  describeAmbientSelection,
+  isAmbientSoundId,
+  sanitizeAmbientOptions,
+  type AmbientOptions,
+  type AmbientSoundId,
+} from './ambientSounds';
 import { NotificationService } from '@/lib/notifications';
 import { triggerHaptic } from '@/lib/capacitor';
 import { syncWidgetData } from '@/lib/widget';
@@ -23,14 +31,18 @@ interface FocusTimerContextValue {
   recentSessions: FocusSession[];
   elapsedMinutes: number;
   remainingMinutes: number;
-  // Ambient Sound
-  activeSoundId: AmbientSoundId;
+  // Ambient sound
+  activeSoundId: AmbientSoundId | null;
+  soundOptions: AmbientOptions;
   soundVolume: number;
+  soundEnabled: boolean;
   isSoundPlaying: boolean;
   selectSound: (id: AmbientSoundId) => void;
+  clearSound: () => void;
+  setSoundOption: (patch: Partial<AmbientOptions>) => void;
   setSoundVolume: (volume: number) => void;
   toggleSoundPlay: () => void;
-  // Timer Actions
+  // Timer actions
   setDurationMinutes: (mins: number) => void;
   setRemainingSeconds: (secs: number) => void;
   selectTask: (task: { id: string; title: string } | null) => void;
@@ -47,6 +59,49 @@ interface FocusTimerContextValue {
 const FocusTimerContext = createContext<FocusTimerContextValue | null>(null);
 
 const STORAGE_KEY = 'second_brain_focus_timer';
+const SOUND_STORAGE_KEY = 'second_brain_focus_sound';
+const SOUND_OPTIONS_STORAGE_KEY = 'second_brain_focus_sound_options';
+const LEGACY_SOUNDS_KEY = 'second_brain_focus_sounds';
+const SOUND_VOLUME_STORAGE_KEY = 'second_brain_focus_volume';
+
+const readStoredSound = (): AmbientSoundId | null => {
+  try {
+    const raw = localStorage.getItem(SOUND_STORAGE_KEY);
+    if (isAmbientSoundId(raw)) return raw;
+
+    // Migrate the old multi-layer choice to its first layer.
+    const legacy = JSON.parse(localStorage.getItem(LEGACY_SOUNDS_KEY) || '[]');
+    if (Array.isArray(legacy)) {
+      const first = legacy.find(isAmbientSoundId);
+      if (first) return first;
+    }
+  } catch {
+    /* Storage is optional. */
+  }
+  return null;
+};
+
+const readStoredOptions = (): AmbientOptions => {
+  try {
+    return sanitizeAmbientOptions(
+      JSON.parse(localStorage.getItem(SOUND_OPTIONS_STORAGE_KEY) || '{}')
+    );
+  } catch {
+    return sanitizeAmbientOptions(null);
+  }
+};
+
+const readStoredVolume = (): number => {
+  try {
+    const raw = localStorage.getItem(SOUND_VOLUME_STORAGE_KEY);
+    if (raw === null) return 0.5;
+    const value = Number(raw);
+    if (Number.isFinite(value)) return Math.min(1, Math.max(0, value));
+  } catch {
+    /* Storage is optional. */
+  }
+  return 0.5;
+};
 
 export const FocusTimerProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const todayDateKey = useMemo(() => getTodayJalaliKey(), []);
@@ -74,83 +129,153 @@ export const FocusTimerProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const [todayFocusSessions, setTodayFocusSessions] = useState<FocusSession[]>([]);
   const [recentSessions, setRecentSessions] = useState<FocusSession[]>([]);
 
-  // Persistent Ambient Audio (stays alive across app tabs & window changes)
-  const [activeSoundId, setActiveSoundId] = useState<AmbientSoundId>('none');
-  const [soundVolume, setSoundVolumeState] = useState<number>(0.5);
+  // The sound engine lives above the views, so a session keeps its soundscape
+  // when the user moves between tabs.
+  const [activeSoundId, setActiveSoundId] = useState<AmbientSoundId | null>(readStoredSound);
+  const [soundOptions, setSoundOptions] = useState<AmbientOptions>(readStoredOptions);
+  const [soundVolume, setSoundVolumeState] = useState<number>(readStoredVolume);
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
   const [isSoundPlaying, setIsSoundPlaying] = useState<boolean>(false);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioEngineRef = useRef<AmbientAudioEngine | null>(null);
 
   useEffect(() => {
-    const audio = new Audio();
-    audio.loop = true;
-    audio.preload = 'auto';
-    audioRef.current = audio;
-
+    const engine = new AmbientAudioEngine();
+    engine.setVolume(readStoredVolume());
+    audioEngineRef.current = engine;
     return () => {
-      audio.pause();
-      audio.src = '';
-      audioRef.current = null;
+      engine.dispose();
+      audioEngineRef.current = null;
     };
   }, []);
 
-  const selectSound = useCallback((id: AmbientSoundId) => {
-    setActiveSoundId(id);
-    const audio = audioRef.current;
-    if (!audio) return;
-
-    if (id === 'none') {
-      audio.pause();
-      setIsSoundPlaying(false);
-      return;
+  useEffect(() => {
+    try {
+      localStorage.setItem(SOUND_STORAGE_KEY, activeSoundId ?? '');
+      localStorage.setItem(SOUND_OPTIONS_STORAGE_KEY, JSON.stringify(soundOptions));
+      localStorage.removeItem(LEGACY_SOUNDS_KEY);
+    } catch {
+      /* Storage is optional. */
     }
+  }, [activeSoundId, soundOptions]);
 
-    const sound = AMBIENT_SOUNDS.find((s) => s.id === id);
-    if (sound && sound.audioSrc) {
-      if (!audio.src.endsWith(sound.audioSrc)) {
-        audio.src = sound.audioSrc;
-      }
-      audio.volume = soundVolume;
-      audio
-        .play()
-        .then(() => {
-          setIsSoundPlaying(true);
-        })
-        .catch((err) => {
-          console.warn('Ambient audio play blocked or error:', err);
-          setIsSoundPlaying(false);
-        });
+  useEffect(() => {
+    audioEngineRef.current?.setVolume(soundVolume);
+    try {
+      localStorage.setItem(SOUND_VOLUME_STORAGE_KEY, String(soundVolume));
+    } catch {
+      /* Storage is optional. */
     }
   }, [soundVolume]);
 
-  const setSoundVolume = useCallback((vol: number) => {
-    setSoundVolumeState(vol);
-    if (audioRef.current) {
-      audioRef.current.volume = vol;
+  // The Windows shell paints a small always-on-top focus clock and the taskbar
+  // hover toolbar from this snapshot. In the web build the bridge is absent.
+  useEffect(() => {
+    desktop?.setFocusHud?.({
+      visible: timerState === 'running' || timerState === 'paused',
+      timerState,
+      remainingSeconds,
+      durationSeconds: Math.max(1, durationMinutes * 60),
+      taskTitle: selectedTaskTitle?.trim() || 'تمرکز آزاد',
+      soundLabel: activeSoundId
+        ? describeAmbientSelection(activeSoundId, soundOptions)
+        : 'بدون صدا',
+      hasSound: activeSoundId !== null,
+      isSoundPlaying,
+    });
+  }, [
+    timerState,
+    remainingSeconds,
+    durationMinutes,
+    selectedTaskTitle,
+    activeSoundId,
+    soundOptions,
+    isSoundPlaying,
+  ]);
+
+  const playSound = useCallback(
+    async (id: AmbientSoundId | null, options: AmbientOptions) => {
+      const engine = audioEngineRef.current;
+      if (!engine || !soundEnabled || !id) {
+        setIsSoundPlaying(false);
+        return;
+      }
+      const started = await engine.play(id, options);
+      setIsSoundPlaying(started);
+    },
+    [soundEnabled]
+  );
+
+  const pauseSounds = useCallback(() => {
+    audioEngineRef.current?.pause();
+    setIsSoundPlaying(false);
+  }, []);
+
+  /**
+   * The timer is the source of truth for playback: running means the selected
+   * sound plays, paused/completed/idle means silence. Option changes are applied
+   * live while the session keeps running.
+   */
+  useEffect(() => {
+    const engine = audioEngineRef.current;
+    if (!engine) return;
+
+    if (timerState === 'running' && soundEnabled && activeSoundId) {
+      let cancelled = false;
+      void engine.sync(activeSoundId, soundOptions).then((started) => {
+        if (!cancelled) setIsSoundPlaying(started);
+      });
+      return () => {
+        cancelled = true;
+      };
     }
+
+    engine.pause();
+    setIsSoundPlaying(false);
+  }, [timerState, soundEnabled, activeSoundId, soundOptions]);
+
+  const selectSound = useCallback(
+    (id: AmbientSoundId) => {
+      setActiveSoundId(id);
+      setSoundEnabled(true);
+      if (timerState === 'running') {
+        void audioEngineRef.current?.play(id, soundOptions).then(setIsSoundPlaying);
+      }
+    },
+    [timerState, soundOptions]
+  );
+
+  const clearSound = useCallback(() => {
+    setActiveSoundId(null);
+    setSoundEnabled(true);
+    pauseSounds();
+  }, [pauseSounds]);
+
+  const setSoundOption = useCallback((patch: Partial<AmbientOptions>) => {
+    setSoundOptions((current) => sanitizeAmbientOptions({ ...current, ...patch }));
+    setSoundEnabled(true);
+  }, []);
+
+  const setSoundVolume = useCallback((volume: number) => {
+    setSoundVolumeState(Math.min(1, Math.max(0, volume)));
   }, []);
 
   const toggleSoundPlay = useCallback(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
-
     if (isSoundPlaying) {
-      audio.pause();
-      setIsSoundPlaying(false);
-    } else {
-      if (activeSoundId !== 'none') {
-        audio
-          .play()
-          .then(() => {
-            setIsSoundPlaying(true);
-          })
-          .catch((err) => {
-            console.warn('Playback error:', err);
-          });
-      } else {
-        selectSound('rain');
-      }
+      setSoundEnabled(false);
+      pauseSounds();
+      return;
     }
-  }, [isSoundPlaying, activeSoundId, selectSound]);
+    if (timerState !== 'running') {
+      toast.show('برای پخش صدا، تمرکز را ادامه بده');
+      return;
+    }
+    if (!activeSoundId) {
+      toast.show('اول یک صدای تمرکز انتخاب کن');
+      return;
+    }
+    setSoundEnabled(true);
+    void audioEngineRef.current?.play(activeSoundId, soundOptions).then(setIsSoundPlaying);
+  }, [isSoundPlaying, activeSoundId, soundOptions, pauseSounds, timerState]);
 
   // Load today's focus sessions
   const loadTodayFocusSessions = useCallback(async () => {
@@ -306,6 +431,7 @@ export const FocusTimerProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         if (diffSecs <= 0) {
           setRemainingSeconds(0);
           setTimerState('completed');
+          pauseSounds();
           playFocusFinishSound();
           triggerHaptic('heavy');
           toast.show('جلسه تمرکز کامل شد');
@@ -343,34 +469,42 @@ export const FocusTimerProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         window.removeEventListener('focus', handleVisibilityChange);
       };
     }
-  }, [timerState, durationMinutes, saveSession, selectedTaskTitle]);
+  }, [timerState, durationMinutes, saveSession, selectedTaskTitle, pauseSounds]);
 
   // Controls
-  const beginSession = useCallback((minutes: number, taskTitle?: string | null) => {
-    const runMinutes = Math.max(1, Math.round(minutes));
-    const startDate = new Date();
-    activeSessionStartTimeRef.current = startDate;
-    setActiveSessionStartMinute(startDate.getHours() * 60 + startDate.getMinutes());
+  const beginSession = useCallback(
+    (minutes: number, taskTitle?: string | null) => {
+      const runMinutes = Math.max(1, Math.round(minutes));
+      const startDate = new Date();
+      activeSessionStartTimeRef.current = startDate;
+      setActiveSessionStartMinute(startDate.getHours() * 60 + startDate.getMinutes());
 
-    setDurationMinutes(runMinutes);
-    setRemainingSeconds(runMinutes * 60);
-    targetEndTimeRef.current = Date.now() + runMinutes * 60 * 1000;
-    setTimerState('running');
+      setDurationMinutes(runMinutes);
+      setRemainingSeconds(runMinutes * 60);
+      targetEndTimeRef.current = Date.now() + runMinutes * 60 * 1000;
+      setTimerState('running');
 
-    playFocusStartSound();
-    notifyFocus(
-      'تمرکز شروع شد',
-      `${toPersianDigits(runMinutes)} دقیقه${taskTitle?.trim() ? ` · ${taskTitle.trim()}` : ''}`
-    );
-
-    // Trigger haptic feedback and schedule native notification
-    triggerHaptic('medium');
-    NotificationService.requestPermission().then((granted) => {
-      if (granted) {
-        NotificationService.scheduleFocusCompletion(runMinutes);
+      // Start synchronously inside the click gesture so autoplay policies allow it.
+      if (soundEnabled && activeSoundId) {
+        void playSound(activeSoundId, soundOptions);
       }
-    });
-  }, []);
+
+      playFocusStartSound();
+      notifyFocus(
+        'تمرکز شروع شد',
+        `${toPersianDigits(runMinutes)} دقیقه${taskTitle?.trim() ? ` · ${taskTitle.trim()}` : ''}`
+      );
+
+      // Trigger haptic feedback and schedule native notification
+      triggerHaptic('medium');
+      NotificationService.requestPermission().then((granted) => {
+        if (granted) {
+          NotificationService.scheduleFocusCompletion(runMinutes);
+        }
+      });
+    },
+    [activeSoundId, playSound, soundEnabled, soundOptions]
+  );
 
   const handleStart = useCallback(() => {
     beginSession(durationMinutes, selectedTaskTitle);
@@ -401,17 +535,29 @@ export const FocusTimerProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const handlePauseResume = useCallback(() => {
     triggerHaptic('light');
     if (timerState === 'running') {
-      // Pause
+      // Pause: focus is interrupted, so the soundscape stops with it.
       setTimerState('paused');
       targetEndTimeRef.current = null;
       NotificationService.cancelFocusCompletion();
+      pauseSounds();
     } else if (timerState === 'paused') {
-      // Resume
+      // Resume: bring back the selected soundscape with the timer.
       targetEndTimeRef.current = Date.now() + remainingSeconds * 1000;
       setTimerState('running');
       NotificationService.scheduleFocusCompletion(Math.ceil(remainingSeconds / 60));
+      if (soundEnabled && activeSoundId) {
+        void playSound(activeSoundId, soundOptions);
+      }
     }
-  }, [timerState, remainingSeconds]);
+  }, [
+    timerState,
+    remainingSeconds,
+    pauseSounds,
+    playSound,
+    soundEnabled,
+    activeSoundId,
+    soundOptions,
+  ]);
 
   const handleAddOneMinute = useCallback(() => {
     triggerHaptic('light');
@@ -426,6 +572,7 @@ export const FocusTimerProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const handleStopReset = useCallback(() => {
     triggerHaptic('light');
     NotificationService.cancelFocusCompletion();
+    pauseSounds();
     if (activeSessionStartTimeRef.current) {
       const elapsed = durationMinutes * 60 - remainingSeconds;
       if (elapsed >= 45) {
@@ -438,7 +585,7 @@ export const FocusTimerProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     targetEndTimeRef.current = null;
     setActiveSessionStartMinute(null);
     localStorage.removeItem(STORAGE_KEY);
-  }, [durationMinutes, remainingSeconds, saveSession]);
+  }, [durationMinutes, remainingSeconds, saveSession, pauseSounds]);
 
   const elapsedMinutes = useMemo(() => {
     if (timerState === 'idle') return 0;
@@ -462,14 +609,18 @@ export const FocusTimerProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       recentSessions,
       elapsedMinutes,
       remainingMinutes,
-      // Ambient Sound
+      // Ambient sound
       activeSoundId,
+      soundOptions,
       soundVolume,
+      soundEnabled,
       isSoundPlaying,
       selectSound,
+      clearSound,
+      setSoundOption,
       setSoundVolume,
       toggleSoundPlay,
-      // Timer Actions
+      // Timer actions
       setDurationMinutes,
       setRemainingSeconds,
       selectTask,
@@ -493,9 +644,13 @@ export const FocusTimerProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       elapsedMinutes,
       remainingMinutes,
       activeSoundId,
+      soundOptions,
       soundVolume,
+      soundEnabled,
       isSoundPlaying,
       selectSound,
+      clearSound,
+      setSoundOption,
       setSoundVolume,
       toggleSoundPlay,
       selectTask,

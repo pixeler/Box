@@ -7,7 +7,7 @@ import {
   RiEyeOffLine,
   RiLinkM,
   RiRefreshLine,
-  RiSparklingLine,
+  RiShieldCheckLine,
 } from '@remixicon/react';
 import { desktop, type McpStatus } from '@/lib/desktop';
 import {
@@ -22,6 +22,8 @@ import {
 import { testAssistantConnection } from '@/lib/ai/client';
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
+import { Switch } from '@/components/ui/switch';
+import { Tooltip } from '@/components/ui/tooltip';
 
 interface AssistantSettingsProps {
   onSaved?: (config: AiConfig) => void;
@@ -30,9 +32,9 @@ interface AssistantSettingsProps {
 }
 
 const fieldClass =
-  'w-full rounded-xl border border-border/70 bg-secondary/45 px-3 py-2 text-[12px] text-foreground outline-none transition-colors placeholder:text-muted-foreground/70 focus:border-primary/60 focus:ring-1 focus:ring-primary/30';
+  'h-9 w-full rounded-[8px] border border-border/80 bg-background/60 px-2.5 text-[12px] text-foreground outline-none transition-colors placeholder:text-subtle focus:border-foreground/30';
 
-const labelClass = 'text-[11px] font-semibold text-foreground';
+const labelClass = 'text-[11px] font-medium text-muted-foreground';
 
 const emptyMcp: McpStatus = {
   available: false,
@@ -96,7 +98,7 @@ export const AssistantSettings: React.FC<AssistantSettingsProps> = ({ onSaved, s
     setTestNote(null);
     try {
       const reply = await testAssistantConnection(config);
-      setTestNote({ tone: 'ok', text: `اتصال برقرار است. پاسخ مدل: ${reply.slice(0, 60)}` });
+      setTestNote({ tone: 'ok', text: `اتصال برقرار است · ${reply.slice(0, 56)}` });
     } catch (error) {
       setTestNote({
         tone: 'error',
@@ -154,58 +156,70 @@ export const AssistantSettings: React.FC<AssistantSettingsProps> = ({ onSaved, s
   return (
     <div className="space-y-3" dir="rtl">
       {showIntro && (
-        <div className="rounded-2xl border border-primary/25 bg-primary/5 p-3.5 text-[11.5px] leading-relaxed text-foreground">
-          <p className="mb-1 flex items-center gap-1.5 text-[12px] font-bold">
-            <RiSparklingLine className="size-4 text-primary" />
-            دستیار باکس چه کارهایی می‌کند؟
-          </p>
-          <ul className="list-inside list-disc space-y-1 text-muted-foreground">
-            <li>کارهای امروز و عقب‌افتاده‌ها را می‌بیند و برایت مرتب می‌کند.</li>
-            <li>کار و یادداشت و پروژه می‌سازد، ویرایش و حذف می‌کند.</li>
-            <li>برای یک هدف (مثلاً کمپین تبلیغاتی) برنامه می‌چیند و تسک‌ها را می‌سازد.</li>
-          </ul>
-          <p className="mt-2 text-muted-foreground">
-            کلید مال خودت است و فقط روی همین دستگاه ذخیره می‌شود. ساده‌ترین راه:{' '}
-            <a
-              className="inline-flex items-center gap-1 font-semibold text-primary hover:underline"
-              href={preset.keyUrl || 'https://aistudio.google.com/app/apikey'}
-              target="_blank"
-              rel="noreferrer"
-            >
-              گرفتن کلید رایگان Google AI Studio
-              <RiExternalLinkLine className="size-3" />
-            </a>
+        <div className="flex items-start gap-2.5 rounded-[10px] border border-border/70 bg-secondary/35 p-3 text-[11.5px] leading-relaxed text-muted-foreground">
+          <RiShieldCheckLine className="mt-0.5 size-4 shrink-0 text-emerald-400" />
+          <p>
+            کلید فقط روی همین دستگاه ذخیره می‌شود و درخواست‌ها مستقیم به سرویس مدل می‌روند.{' '}
+            {preset.keyUrl && (
+              <a
+                className="inline-flex items-center gap-0.5 font-medium text-foreground underline decoration-foreground/30 underline-offset-2 hover:decoration-foreground"
+                href={preset.keyUrl}
+                target="_blank"
+                rel="noreferrer"
+              >
+                دریافت کلید رایگان
+                <RiExternalLinkLine className="size-3" />
+              </a>
+            )}
           </p>
         </div>
       )}
 
-      <section className="space-y-3 rounded-2xl border border-border/60 bg-card/55 p-3.5">
-        <div className="flex items-center justify-between">
-          <h3 className="text-[12px] font-bold text-foreground">اتصال مدل</h3>
+      <section className="space-y-3 rounded-[10px] border border-border/70 bg-secondary/20 p-3.5">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-[12.5px] font-semibold text-foreground">اتصال مدل</h3>
           <span
             className={cn(
-              'rounded-full px-2 py-0.5 text-[10px] font-semibold',
-              ready ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' : 'bg-secondary text-muted-foreground'
+              'inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10.5px] font-medium',
+              ready
+                ? 'bg-emerald-500/15 text-emerald-400'
+                : 'bg-secondary/80 text-muted-foreground'
             )}
           >
+            <span
+              className={cn(
+                'size-1.5 rounded-full',
+                ready ? 'bg-emerald-400' : 'bg-muted-foreground/50'
+              )}
+            />
             {ready ? 'آماده' : 'تنظیم نشده'}
           </span>
         </div>
 
-        <label className="block space-y-1.5">
+        <div className="space-y-1.5">
           <span className={labelClass}>سرویس‌دهنده</span>
-          <select
-            value={config.provider}
-            onChange={(event) => chooseProvider(event.target.value as AiProviderId)}
-            className={fieldClass}
-          >
-            {AI_PROVIDERS.map((provider) => (
-              <option key={provider.id} value={provider.id}>
-                {provider.label}
-              </option>
-            ))}
-          </select>
-          <span className="block text-[10.5px] leading-relaxed text-muted-foreground">
+          <div className="grid grid-cols-2 gap-1.5">
+            {AI_PROVIDERS.map((provider) => {
+              const active = config.provider === provider.id;
+              return (
+                <button
+                  key={provider.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => chooseProvider(provider.id)}
+                  className={cn(
+                    'flex h-8 items-center justify-center rounded-[7px] border px-2 text-[11.5px] font-medium transition-colors',
+                    active
+                      ? 'border-border bg-secondary text-foreground'
+                      : 'border-border/50 bg-background/35 text-muted-foreground hover:bg-secondary/50 hover:text-foreground'
+                  )}
+                >
+                  <span className="truncate">{provider.label}</span>
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-[10.5px] leading-relaxed text-subtle">
             {preset.hint}
             {preset.keyUrl && (
               <>
@@ -214,15 +228,15 @@ export const AssistantSettings: React.FC<AssistantSettingsProps> = ({ onSaved, s
                   href={preset.keyUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-0.5 font-semibold text-primary hover:underline"
+                  className="inline-flex items-center gap-0.5 font-medium text-foreground/85 hover:text-foreground hover:underline"
                 >
                   گرفتن کلید
                   <RiExternalLinkLine className="size-2.5" />
                 </a>
               </>
             )}
-          </span>
-        </label>
+          </p>
+        </div>
 
         <label className="block space-y-1.5">
           <span className={labelClass}>کلید API</span>
@@ -237,80 +251,86 @@ export const AssistantSettings: React.FC<AssistantSettingsProps> = ({ onSaved, s
               spellCheck={false}
               className={cn(fieldClass, 'font-mono text-[11.5px]')}
             />
-            <button
-              type="button"
-              onClick={() => setShowKey((value) => !value)}
-              className="shrink-0 rounded-xl border border-border/70 px-2 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
-              aria-label={showKey ? 'پنهان کردن کلید' : 'نمایش کلید'}
-            >
-              {showKey ? <RiEyeOffLine className="size-4" /> : <RiEyeLine className="size-4" />}
-            </button>
+            <Tooltip content={showKey ? 'پنهان کردن' : 'نمایش کلید'} side="top">
+              <button
+                type="button"
+                onClick={() => setShowKey((value) => !value)}
+                className="flex size-9 shrink-0 items-center justify-center rounded-[8px] border border-border/80 bg-background/50 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+                aria-label={showKey ? 'پنهان کردن کلید' : 'نمایش کلید'}
+              >
+                {showKey ? <RiEyeOffLine className="size-4" /> : <RiEyeLine className="size-4" />}
+              </button>
+            </Tooltip>
           </div>
-          <span className="block text-[10px] text-muted-foreground">
-            کلید فقط در همین مرورگر/دستگاه ذخیره می‌شود و هیچ‌جا ارسال نمی‌شود.
-          </span>
         </label>
 
-        <label className="block space-y-1.5">
-          <span className={labelClass}>نام مدل</span>
-          <input
-            value={config.model}
-            onChange={(event) => update('model', event.target.value)}
-            dir="ltr"
-            placeholder="gemini-2.5-flash"
-            spellCheck={false}
-            className={cn(fieldClass, 'font-mono text-[11.5px]')}
-          />
-        </label>
+        <div className="grid grid-cols-1 gap-2.5">
+          <label className="block space-y-1.5">
+            <span className={labelClass}>نام مدل</span>
+            <input
+              value={config.model}
+              onChange={(event) => update('model', event.target.value)}
+              dir="ltr"
+              placeholder="gemini-2.5-flash"
+              spellCheck={false}
+              className={cn(fieldClass, 'font-mono text-[11.5px]')}
+            />
+          </label>
 
-        <label className="block space-y-1.5">
-          <span className={labelClass}>آدرس پایه (Base URL)</span>
-          <input
-            value={config.baseUrl}
-            onChange={(event) => update('baseUrl', event.target.value)}
-            dir="ltr"
-            placeholder="https://generativelanguage.googleapis.com/v1beta/openai"
-            spellCheck={false}
-            className={cn(fieldClass, 'font-mono text-[11px]')}
-          />
-        </label>
+          <label className="block space-y-1.5">
+            <span className={labelClass}>آدرس پایه (Base URL)</span>
+            <input
+              value={config.baseUrl}
+              onChange={(event) => update('baseUrl', event.target.value)}
+              dir="ltr"
+              placeholder="https://generativelanguage.googleapis.com/v1beta/openai"
+              spellCheck={false}
+              className={cn(fieldClass, 'font-mono text-[11px]')}
+            />
+          </label>
+        </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={handleTest}
-            disabled={testing}
-            className="rounded-xl bg-secondary px-3 py-2 text-[11px] font-semibold text-foreground transition-colors hover:bg-secondary/70 disabled:opacity-50"
-          >
-            {testing ? 'در حال تست…' : 'تست اتصال'}
-          </button>
+        <div className="flex flex-wrap items-center gap-1.5 pt-1">
           <button
             type="button"
             onClick={handleSave}
-            className="rounded-xl bg-primary px-3.5 py-2 text-[11px] font-bold text-primary-foreground transition-opacity hover:opacity-90"
+            className="flex h-8 items-center justify-center rounded-[7px] bg-primary px-3.5 text-[11.5px] font-semibold text-primary-foreground transition-opacity hover:opacity-90"
           >
             ذخیره
           </button>
           <button
             type="button"
+            onClick={handleTest}
+            disabled={testing}
+            className="flex h-8 items-center justify-center rounded-[7px] border border-border/80 bg-secondary/60 px-3 text-[11.5px] font-medium text-foreground transition-colors hover:bg-secondary disabled:opacity-50"
+          >
+            {testing ? 'در حال تست…' : 'تست اتصال'}
+          </button>
+          <button
+            type="button"
             onClick={() => {
               const next = providerPreset(config.provider);
-              setConfig({ provider: config.provider, apiKey: '', model: next.model, baseUrl: next.baseUrl });
+              setConfig({
+                provider: config.provider,
+                apiKey: '',
+                model: next.model,
+                baseUrl: next.baseUrl,
+              });
               setTestNote(null);
             }}
-            className="rounded-xl px-2.5 py-2 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+            className="ms-auto h-8 rounded-[7px] px-2 text-[11px] font-medium text-subtle transition-colors hover:bg-secondary/50 hover:text-foreground"
           >
-            بازگردانی پیش‌فرض
+            پیش‌فرض
           </button>
         </div>
 
         {testNote && (
           <p
             className={cn(
-              'flex items-start gap-1.5 rounded-xl p-2.5 text-[11px] leading-relaxed',
+              'flex items-start gap-1.5 rounded-[8px] border px-2.5 py-2 text-[11px] leading-relaxed',
               testNote.tone === 'ok'
-                ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-                : 'bg-destructive/10 text-destructive'
+                ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-400'
+                : 'border-destructive/25 bg-destructive/10 text-destructive'
             )}
           >
             {testNote.tone === 'ok' ? (
@@ -323,39 +343,26 @@ export const AssistantSettings: React.FC<AssistantSettingsProps> = ({ onSaved, s
         )}
       </section>
 
-      <section className="space-y-3 rounded-2xl border border-border/60 bg-card/55 p-3.5">
+      <section className="space-y-3 rounded-[10px] border border-border/70 bg-secondary/20 p-3.5">
         <div className="flex items-center justify-between gap-2">
           <div>
-            <h3 className="text-[12px] font-bold text-foreground">اتصال MCP</h3>
-            <p className="text-[10.5px] leading-relaxed text-muted-foreground">
-              هر مدلی (Claude Desktop، Cursor، ChatGPT و…) با این آدرس به داده‌های باکس دسترسی می‌گیرد.
+            <h3 className="text-[12.5px] font-semibold text-foreground">اتصال MCP</h3>
+            <p className="mt-0.5 text-[10.5px] leading-relaxed text-subtle">
+              اتصال مستقیم Claude Desktop، Cursor و کلاینت‌های MCP به داده‌های جعبه
             </p>
           </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={mcp.enabled}
-            aria-label="روشن کردن سرور MCP"
+          <Switch
+            checked={mcp.enabled}
+            onChange={toggleMcp}
+            label="روشن کردن سرور MCP"
             disabled={!mcpSupported}
-            onClick={toggleMcp}
-            className={cn(
-              'relative h-6 w-11 shrink-0 rounded-full p-0.5 transition-colors disabled:opacity-40',
-              mcp.enabled ? 'bg-primary' : 'bg-muted-foreground/30'
-            )}
-          >
-            <span
-              className={cn(
-                'block size-5 rounded-full bg-primary-foreground shadow-md transition-transform',
-                mcp.enabled ? '-translate-x-5' : 'translate-x-0'
-              )}
-            />
-          </button>
+            size="sm"
+          />
         </div>
 
         {!mcpSupported ? (
-          <p className="rounded-xl bg-secondary/50 p-2.5 text-[10.5px] leading-relaxed text-muted-foreground">
-            سرور MCP فقط در نسخهٔ دسکتاپ (ویندوز، مک، لینوکس) در دسترس است، چون داده‌ها باید از یک سوکت محلی
-            سرو شوند.
+          <p className="rounded-[8px] border border-border/50 bg-background/40 px-2.5 py-2 text-[10.5px] leading-relaxed text-subtle">
+            سرور MCP در نسخهٔ دسکتاپ (ویندوز، مک، لینوکس) در دسترس است.
           </p>
         ) : (
           <>
@@ -363,14 +370,14 @@ export const AssistantSettings: React.FC<AssistantSettingsProps> = ({ onSaved, s
               <span
                 className={cn(
                   'size-2 rounded-full',
-                  mcp.running ? 'bg-emerald-500' : 'bg-muted-foreground/40'
+                  mcp.running ? 'bg-emerald-400' : 'bg-muted-foreground/40'
                 )}
               />
-              <span className="font-semibold text-foreground">
+              <span className="font-medium text-foreground">
                 {mcp.running ? 'در حال اجرا' : mcp.enabled ? 'اجرا نشد' : 'خاموش'}
               </span>
               {mcp.url && (
-                <span dir="ltr" className="font-mono text-[10px] text-muted-foreground">
+                <span dir="ltr" className="truncate font-mono text-[10px] text-subtle">
                   {mcp.url}
                 </span>
               )}
@@ -387,26 +394,31 @@ export const AssistantSettings: React.FC<AssistantSettingsProps> = ({ onSaved, s
                   className={cn(fieldClass, 'font-mono text-[10.5px]')}
                   onFocus={(event) => event.currentTarget.select()}
                 />
-                <button
-                  type="button"
-                  onClick={() => copy('token')}
-                  className="shrink-0 rounded-xl border border-border/70 px-2 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
-                  aria-label="کپی توکن"
-                >
-                  {copied === 'token' ? <RiCheckLine className="size-4" /> : <RiClipboardLine className="size-4" />}
-                </button>
-                <button
-                  type="button"
-                  onClick={rotateToken}
-                  className="shrink-0 rounded-xl border border-border/70 px-2 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
-                  aria-label="ساخت توکن تازه"
-                >
-                  <RiRefreshLine className="size-4" />
-                </button>
+                <Tooltip content="کپی توکن" side="top">
+                  <button
+                    type="button"
+                    onClick={() => copy('token')}
+                    className="flex size-9 shrink-0 items-center justify-center rounded-[8px] border border-border/80 bg-background/50 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+                    aria-label="کپی توکن"
+                  >
+                    {copied === 'token' ? (
+                      <RiCheckLine className="size-4 text-emerald-400" />
+                    ) : (
+                      <RiClipboardLine className="size-4" />
+                    )}
+                  </button>
+                </Tooltip>
+                <Tooltip content="ساخت توکن تازه" side="top">
+                  <button
+                    type="button"
+                    onClick={rotateToken}
+                    className="flex size-9 shrink-0 items-center justify-center rounded-[8px] border border-border/80 bg-background/50 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+                    aria-label="ساخت توکن تازه"
+                  >
+                    <RiRefreshLine className="size-4" />
+                  </button>
+                </Tooltip>
               </div>
-              <span className="block text-[10px] text-muted-foreground">
-                فقط با این توکن پاسخ می‌دهد؛ بدون آن هیچ کلاینتی به داده‌ها دسترسی ندارد.
-              </span>
             </label>
 
             {snippet && (
@@ -416,15 +428,19 @@ export const AssistantSettings: React.FC<AssistantSettingsProps> = ({ onSaved, s
                   <button
                     type="button"
                     onClick={() => copy('snippet')}
-                    className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-primary hover:underline"
+                    className="inline-flex items-center gap-1 rounded-[5px] px-1.5 py-0.5 text-[10.5px] font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
                   >
-                    {copied === 'snippet' ? <RiCheckLine className="size-3" /> : <RiClipboardLine className="size-3" />}
+                    {copied === 'snippet' ? (
+                      <RiCheckLine className="size-3 text-emerald-400" />
+                    ) : (
+                      <RiClipboardLine className="size-3" />
+                    )}
                     کپی
                   </button>
                 </div>
                 <pre
                   dir="ltr"
-                  className="max-h-44 overflow-auto rounded-xl border border-border/60 bg-secondary/40 p-2.5 text-left font-mono text-[10px] leading-relaxed text-foreground"
+                  className="max-h-40 overflow-auto rounded-[8px] border border-border/60 bg-background/60 p-2.5 text-left font-mono text-[10px] leading-relaxed text-foreground/90"
                 >
                   {snippet}
                 </pre>

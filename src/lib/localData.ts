@@ -1,4 +1,5 @@
 import { db } from './db/dexie';
+import { isDemoMode } from './demoMode';
 
 /**
  * Whether this build talks to a backend at all. Mirrors `isCloudSyncConfigured`
@@ -36,6 +37,10 @@ function setLocalOwnerId(userId: string | null): void {
  * previous one's deletions (and never download them again).
  */
 export async function clearLocalUserData(): Promise<void> {
+  // The demo workspace holds no one's content, and wiping it on a signed-out
+  // beat would empty the screenshots that are about to be taken.
+  if (isDemoMode()) return;
+
   await Promise.all([
     db.entries.clear(),
     db.tasks.clear(),

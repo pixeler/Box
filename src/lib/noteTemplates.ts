@@ -22,46 +22,100 @@ export interface NoteTemplate {
    user content, so it does not travel through cloud sync. */
 const TEMPLATES_KEY = 'note_templates';
 const TEMPLATES_VERSION_KEY = 'note_templates_version';
-/** v2 restores the journal template's intended body and unlocks editing. */
-const TEMPLATES_VERSION = 2;
+/** v3 replaces the noisy 5-heading journal default with a calm minimal page. */
+const TEMPLATES_VERSION = 3;
 
 export const JOURNAL_TEMPLATE_ID = 'journal-default';
 
+export type JournalStyleId = 'minimal' | 'reflection' | 'tasks';
+
+export interface JournalStylePreset {
+  id: JournalStyleId;
+  title: string;
+  badge?: string;
+  description: string;
+  previewLines: string[];
+  defaultIncludeTasks: boolean;
+}
+
+export const JOURNAL_STYLE_PRESETS: JournalStylePreset[] = [
+  {
+    id: 'minimal',
+    title: 'آزاد و مینیمال',
+    badge: 'پیشنهادی',
+    description: 'یک صفحهٔ خلوت و آرام برای نوشتن آزادانه؛ بدون تیترهای شلوغ.',
+    previewLines: ['امروز چطور گذشت؟', '…'],
+    defaultIncludeTasks: false,
+  },
+  {
+    id: 'reflection',
+    title: 'تأمل کوتاه',
+    description: 'دو بخش کوتاه برای ثبت اتفاق مهم روز و یک نکتهٔ به‌یادماندنی.',
+    previewLines: ['امروز', 'یک نکتهٔ مهم یا حس امروز'],
+    defaultIncludeTasks: false,
+  },
+  {
+    id: 'tasks',
+    title: 'مرور روز و کارها',
+    description: 'یادداشت روزانه در کنار فهرست زندهٔ کارهای همان روز.',
+    previewLines: ['امروز', 'کارهای امروز (لیست زنده)'],
+    defaultIncludeTasks: true,
+  },
+];
+
+export function buildJournalTemplateBody(
+  style: JournalStyleId,
+  includeTodayTasks: boolean
+): string {
+  const sections: string[] = [];
+
+  if (style === 'minimal') {
+    sections.push('### امروز چطور گذشت؟', '', '');
+  } else if (style === 'reflection') {
+    sections.push('### امروز', '', '', '### یک نکتهٔ مهم یا قدردانی', '', '');
+  } else {
+    sections.push('### امروز', '', '');
+  }
+
+  if (includeTodayTasks) {
+    sections.push('### کارهای امروز', '{{today_tasks}}', '');
+  }
+
+  return sections.join('\n');
+}
+
 /**
- * `{{today_tasks}}` and `{{overdue_tasks}}` become the live task list block
- * when a note opens; any other text is used as written.
+ * Calm, minimal default journal template. Users can pick another preset or
+ * toggle live today-tasks during journal onboarding or from templates.
  */
 export const DEFAULT_JOURNAL_TEMPLATE: NoteTemplate = {
   id: JOURNAL_TEMPLATE_ID,
   name: 'روزنوشت',
   usage: 'journal',
-  body: [
-    '### امروز چه خبر؟',
-    '',
-    '',
-    '### چه چیزی خوب پیش رفت؟',
-    '',
-    '',
-    '### فردا چه چیزی مهم‌تر است؟',
-    '',
-    '',
-    '### تسک‌های امروز',
-    '{{today_tasks}}',
-    '',
-    '### تسک‌های عقب‌افتاده',
-    '{{overdue_tasks}}',
-    '',
-  ].join('\n'),
+  body: buildJournalTemplateBody('minimal', false),
 };
 
 export async function saveNoteTemplates(templates: NoteTemplate[]): Promise<void> {
   await db.settings.put({ key: TEMPLATES_KEY, value: JSON.stringify(templates) });
 }
 
+export async function applyJournalStyleTemplate(
+  style: JournalStyleId,
+  includeTodayTasks: boolean
+): Promise<NoteTemplate[]> {
+  const templates = await loadNoteTemplates();
+  const body = buildJournalTemplateBody(style, includeTodayTasks);
+  const next = templates.map((template) =>
+    template.id === JOURNAL_TEMPLATE_ID
+      ? { ...template, name: DEFAULT_JOURNAL_TEMPLATE.name, usage: 'journal', body }
+      : template
+  );
+  await saveNoteTemplates(next);
+  return next;
+}
+
 /**
- * The journal template was locked in an earlier build, yet its body could still
- * be overwritten. Version 2 puts the intended content back once; from then on
- * the person owns it and can reset it from the template editor.
+ * Migrates older built-in journal template defaults cleanly once.
  */
 async function upgradeTemplates(templates: NoteTemplate[]): Promise<NoteTemplate[]> {
   try {

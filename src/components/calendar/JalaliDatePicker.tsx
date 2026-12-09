@@ -32,6 +32,7 @@ import {
 } from '@remixicon/react';
 import { formatRecurrenceDisplay, PERSIAN_WEEKDAYS } from '@/lib/recurrence';
 import { getPickerPopoverStyle, type PickerAnchor } from '@/components/pickers/PickerPopover';
+import { Switch } from '@/components/ui/switch';
 
 export interface DateTimeSelectionResult {
   dateKey: string | null;
@@ -708,21 +709,11 @@ export const JalaliDatePicker: React.FC<JalaliDatePickerProps> = ({
                     <p className="text-[10.5px] text-muted-foreground">مشخص کردن طول مدت تسک یا رویداد</p>
                   </div>
 
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={hasDuration}
-                    onClick={() => setHasDuration(!hasDuration)}
-                    className={`w-11 h-6 rounded-full transition-colors relative cursor-pointer p-0.5 select-none shrink-0 ${
-                      hasDuration ? 'bg-emerald-500' : 'bg-muted-foreground/30'
-                    }`}
-                  >
-                    <div
-                      className={`w-5 h-5 rounded-full bg-white shadow-md transition-transform duration-200 ${
-                        hasDuration ? '-translate-x-5' : 'translate-x-0'
-                      }`}
-                    />
-                  </button>
+                  <Switch
+                    checked={hasDuration}
+                    onChange={setHasDuration}
+                    label="تعیین مدت زمان"
+                  />
                 </div>
 
                 {hasDuration && (

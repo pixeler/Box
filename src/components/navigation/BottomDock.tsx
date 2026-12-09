@@ -10,7 +10,7 @@ import {
 import { useAuth } from '@/lib/auth';
 import { syncManager, type SyncState } from '@/lib/sync';
 
-export type ActiveTab = 'day' | 'calendar' | 'todo' | 'focus' | 'notebook' | 'profile' | 'boxes';
+export type ActiveTab = 'day' | 'upcoming' | 'calendar' | 'todo' | 'focus' | 'notebook' | 'collections' | 'saved' | 'profile' | 'boxes';
 
 interface BottomDockProps {
   activeTab: ActiveTab;

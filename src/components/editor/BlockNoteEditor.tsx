@@ -7,6 +7,7 @@ import { faDictionary } from '@/lib/editor/faDictionary';
 import { TaskRefBlock } from './TaskRefBlock';
 import { TaskAddBlock, TaskListBlock } from './TaskAddBlock';
 import { BookmarkBlock, isBareUrl } from './BookmarkBlock';
+import { BoxViewBlock } from './BoxViewBlock';
 import { BlockHoverHandles } from './BlockHoverHandles';
 import { SelectionColorButton } from './EditorColorMenu';
 import { AiTextMenu } from './AiTextMenu';
@@ -15,7 +16,7 @@ import type { Tag, Task } from '@/types/models';
 import { tagRepo } from '@/repositories';
 import { getTagColor, TAG_COLOR_PRESETS } from '@/components/tags/tagTheme';
 import { DATA_CHANGED_EVENT } from '@/lib/ai/refresh';
-import { RiAddLine, RiBookmarkLine, RiHashtag, RiTaskLine } from '@remixicon/react';
+import { RiAddLine, RiBookmarkLine, RiHashtag, RiLayoutGridLine, RiTaskLine } from '@remixicon/react';
 
 // Import required BlockNote styles
 import '@blocknote/mantine/style.css';
@@ -42,6 +43,7 @@ const schema = BlockNoteSchema.create({
     taskAdd: TaskAddBlock(),
     taskList: TaskListBlock(),
     bookmark: BookmarkBlock(),
+    boxView: BoxViewBlock(),
   },
 });
 
@@ -681,6 +683,21 @@ export const BlockNoteEditor: React.FC<BlockNoteEditorProps> = ({
     editor.focus();
   };
 
+  /** Live embedded Box / View block (/view). */
+  const insertBoxViewBlock = () => {
+    try {
+      const currentBlock = editor.getTextCursorPosition().block;
+      const emptyLine = isBlockEmpty(currentBlock);
+      editor.insertBlocks(
+        [{ type: 'boxView' as const, props: { boxId: '', layout: 'list' } }],
+        currentBlock,
+        emptyLine ? 'before' : 'after'
+      );
+    } catch (err) {
+      console.error('Failed to insert a boxView block:', err);
+    }
+  };
+
   /** An empty bookmark block, ready for a link to be dropped into it. */
   const insertBookmarkBlock = () => {
     try {
@@ -749,6 +766,19 @@ export const BlockNoteEditor: React.FC<BlockNoteEditorProps> = ({
         kind: 'task',
         icon: <RiTaskLine className="size-4" />,
         onItemClick: () => insertTaskListBlock('overdue'),
+      });
+    }
+
+    const viewAliases = ['ویو', 'باکس', 'view', 'box', 'فیلتر', 'لیست زنده'];
+    if (viewAliases.some(matches)) {
+      extras.push({
+        title: 'ویو زنده باکس',
+        subtext: 'درج زنده کارها و یادداشت‌های یک باکس (/view)',
+        aliases: viewAliases,
+        group: 'تسک',
+        kind: 'task',
+        icon: <RiLayoutGridLine className="size-4" />,
+        onItemClick: insertBoxViewBlock,
       });
     }
 

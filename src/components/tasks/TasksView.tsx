@@ -1,25 +1,30 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import type { Task, Tag } from '@/types/models';
-import { taskRepo, tagRepo } from '@/repositories';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { EventItem, Task, Tag } from '@/types/models';
+import { eventRepo, taskRepo, tagRepo } from '@/repositories';
 import { syncManager } from '@/lib/sync';
 import { DATA_CHANGED_EVENT } from '@/lib/ai/refresh';
 import { TaskItemRow } from '@/components/stream/TaskItemRow';
-import { TodoView } from '@/components/todo/TodoView';
+import { TodoView, type TodoFilter, type TodoSort } from '@/components/todo/TodoView';
 import { MobileScrollArea } from '@/components/layout/MobileScrollArea';
 import {
   PERSIAN_MONTH_NAMES,
   addJalaliDays,
+  formatJalaliDisplay,
   formatJalaliKey,
   getFullPersianWeekdayName,
   getJalaliMonthLength,
+  getTodayJalaliKey,
   jalaliToDate,
   parseJalaliKey,
   toPersianDigits,
 } from '@/lib/jalali';
 import { isTaskOccurringOnDate } from '@/lib/recurrence';
-import { Plus, CalendarDays } from 'lucide-react';
+import { MonthDayStrip } from '@/components/today/MonthDayStrip';
+import { DayInsightBanner, YesterdayRolloverCard } from '@/components/today/DayInsightBanner';
+import { ListFilter, Plus, CalendarDays } from 'lucide-react';
 import {
   RiArrowDownSLine,
+  RiArrowGoBackLine,
   RiArrowLeftSLine,
   RiArrowRightSLine,
   RiCalendar2Line,
@@ -39,6 +44,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { Tooltip } from '@/components/ui/tooltip';
 
 /** The one place tasks live: a period, or the whole list. */
 export type TaskRange = 'today' | 'week' | 'month' | 'year' | 'all';
@@ -52,11 +58,17 @@ interface TasksViewProps {
   selectedDateKey: string;
   onSelectDate: (key: string) => void;
   onOpenAdd: () => void;
+  /** Opens the composer already set to repeat, so a habit is one step away. */
+  onOpenAddForHabit?: () => void;
+  /** Opens the composer for a specific day (the day strip's hover action). */
+  onAddTaskForDate?: (key: string) => void;
   /** Today keeps its own stream: pinned cards, events, notes and the quote. */
   todayContent: React.ReactNode;
   /** The Jalali calendar for this period, drawn full width. */
   renderCalendar: (mode: CalendarMode) => React.ReactNode;
   onTaskChanged?: () => void;
+  /** Changes whenever the day reloads, so this screen reloads its own copy. */
+  dataVersion?: number;
 }
 
 const RANGES: { id: TaskRange; label: string; Icon: typeof RiSunLine }[] = [
@@ -65,6 +77,21 @@ const RANGES: { id: TaskRange; label: string; Icon: typeof RiSunLine }[] = [
   { id: 'month', label: 'ماه', Icon: RiCalendar2Line },
   { id: 'year', label: 'سال', Icon: RiCalendarLine },
   { id: 'all', label: 'همه', Icon: RiListCheck3 },
+];
+
+/* «همه کارها» is a full screen of its own, so it carries its own controls. */
+const ALL_FILTERS: { id: TodoFilter; label: string }[] = [
+  { id: 'all', label: 'همه' },
+  { id: 'open', label: 'باز' },
+  { id: 'overdue', label: 'عقب‌افتاده' },
+  { id: 'done', label: 'انجام‌شده' },
+];
+
+const ALL_SORTS: { id: TodoSort; label: string }[] = [
+  { id: 'due', label: 'تاریخ' },
+  { id: 'priority', label: 'اولویت' },
+  { id: 'created', label: 'جدیدترین' },
+  { id: 'title', label: 'عنوان' },
 ];
 
 interface TaskGroup {
@@ -183,11 +210,14 @@ export const TasksView: React.FC<TasksViewProps> = ({
   selectedDateKey,
   onSelectDate,
   onOpenAdd,
+  onAddTaskForDate,
   todayContent,
   renderCalendar,
   onTaskChanged,
+  dataVersion = 0,
 }) => {
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [events, setEvents] = useState<EventItem[]>([]);
   const [tagsMap, setTagsMap] = useState<Record<string, Tag>>({});
   const [view, setView] = useState<'list' | 'board'>(() =>
     readStored('box:tasks-all-view-mode', ['list', 'board'], 'board') as 'list' | 'board'
@@ -196,11 +226,24 @@ export const TasksView: React.FC<TasksViewProps> = ({
     readStored('box:tasks-period-view-mode', ['list', 'calendar'], 'calendar') as 'list' | 'calendar'
   );
   const [rangeMenuOpen, setRangeMenuOpen] = useState(false);
+  const [allFilter, setAllFilter] = useState<TodoFilter>(
+    () => readStored('box:all-filter', ALL_FILTERS.map((item) => item.id), 'all') as TodoFilter
+  );
+  const [allSort, setAllSort] = useState<TodoSort>(
+    () => readStored('box:all-sort', ALL_SORTS.map((item) => item.id), 'due') as TodoSort
+  );
+  const [allFilterOpen, setAllFilterOpen] = useState(false);
+  const [allSortOpen, setAllSortOpen] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      const [taskList, tagList] = await Promise.all([taskRepo.list(), tagRepo.listAll()]);
+      const [taskList, eventList, tagList] = await Promise.all([
+        taskRepo.list(),
+        eventRepo.list(),
+        tagRepo.listAll(),
+      ]);
       setTasks(taskList);
+      setEvents(eventList);
       const next: Record<string, Tag> = {};
       tagList.forEach((tag) => (next[tag.id] = tag));
       setTagsMap(next);
@@ -211,7 +254,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
 
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, dataVersion]);
 
   useEffect(() => syncManager.onDataChange(() => void load()), [load]);
 
@@ -223,6 +266,16 @@ export const TasksView: React.FC<TasksViewProps> = ({
   const changePeriodView = (next: 'list' | 'calendar') => {
     setPeriodView(next);
     writeStored('box:tasks-period-view-mode', next);
+  };
+
+  const changeAllFilter = (next: TodoFilter) => {
+    setAllFilter(next);
+    writeStored('box:all-filter', next);
+  };
+
+  const changeAllSort = (next: TodoSort) => {
+    setAllSort(next);
+    writeStored('box:all-sort', next);
   };
 
   const refresh = useCallback(() => {
@@ -297,6 +350,19 @@ export const TasksView: React.FC<TasksViewProps> = ({
 
   const openCount = useMemo(() => tasks.filter((task) => task.status === 'open').length, [tasks]);
 
+  /* Which days of the visible month already have something on them. */
+  const datesWithTasks = useMemo(() => {
+    const j = parseJalaliKey(selectedDateKey);
+    const length = getJalaliMonthLength(j.jy, j.jm);
+    const active = tasks.filter((task) => task.status !== 'dropped');
+    const set = new Set<string>();
+    for (let day = 1; day <= length; day += 1) {
+      const key = formatJalaliKey({ jy: j.jy, jm: j.jm, jd: day });
+      if (active.some((task) => isTaskOccurringOnDate(task, key))) set.add(key);
+    }
+    return set;
+  }, [tasks, selectedDateKey]);
+
   const { title: periodTitle, subtitle: periodSubtitle } = periodHeading(
     selectedDateKey,
     range,
@@ -308,6 +374,235 @@ export const TasksView: React.FC<TasksViewProps> = ({
 
   const currentRange = RANGES.find((item) => item.id === range) ?? RANGES[0];
   const RangeIcon = currentRange.Icon;
+  const activeAllFilter = ALL_FILTERS.find((item) => item.id === allFilter) ?? ALL_FILTERS[0];
+  const activeAllSort = ALL_SORTS.find((item) => item.id === allSort) ?? ALL_SORTS[0];
+
+  const rangeTriggerLabel = range === 'today' ? 'امروز' : currentRange.label;
+
+  const selectedJalali = parseJalaliKey(selectedDateKey);
+  const selectedWeekday = getFullPersianWeekdayName(
+    jalaliToDate(selectedJalali.jy, selectedJalali.jm, selectedJalali.jd)
+  );
+  const todayKey = getTodayJalaliKey();
+  const [isDropTarget, setIsDropTarget] = useState(false);
+  const [enteredTodayFromAll, setEnteredTodayFromAll] = useState(false);
+  const prevRangeRef = useRef<TaskRange>(range);
+
+  useEffect(() => {
+    const prev = prevRangeRef.current;
+    prevRangeRef.current = range;
+    if (prev === 'all' && range === 'today') {
+      setEnteredTodayFromAll(true);
+      const timer = window.setTimeout(() => setEnteredTodayFromAll(false), 320);
+      return () => window.clearTimeout(timer);
+    }
+  }, [range]);
+
+  const rangeMenu = (
+    <DropdownMenu open={rangeMenuOpen} onOpenChange={setRangeMenuOpen}>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          aria-label="انتخاب دوره و نما"
+          className="flex h-8 items-center gap-1.5 rounded-full bg-secondary/70 px-3 text-[12px] font-medium text-foreground outline-none transition-colors hover:bg-secondary"
+        >
+          <RangeIcon className="size-3.5 shrink-0 text-muted-foreground" />
+          <span>{rangeTriggerLabel}</span>
+          <RiArrowDownSLine className="size-3.5 shrink-0 text-muted-foreground" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" sideOffset={6} className="w-[300px] p-1.5" style={{ zIndex: 700 }}>
+        <DropdownMenuLabel className="px-1.5 py-1 text-[10px] font-medium text-subtle">
+          دوره
+        </DropdownMenuLabel>
+        <div
+          role="group"
+          aria-label="انتخاب دوره"
+          className="grid grid-cols-5 gap-0.5 rounded-xl bg-secondary/60 p-0.5"
+        >
+          {RANGES.map((item) => {
+            const active = item.id === range;
+            const Icon = item.Icon;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setRangeMenuOpen(false);
+                  onRangeChange(item.id);
+                }}
+                aria-pressed={active}
+                className={`flex min-w-0 flex-col items-center gap-1.5 rounded-[9px] px-1 py-2 text-[10.5px] font-medium transition-colors ${
+                  active
+                    ? 'bg-card text-foreground shadow-sm'
+                    : 'text-muted-foreground hover:bg-card/50 hover:text-foreground'
+                }`}
+              >
+                <Icon className="size-4 shrink-0" />
+                <span className="truncate">{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {(calendarRange || range === 'all') && <DropdownMenuSeparator />}
+
+        {calendarRange && (
+          <>
+            <DropdownMenuLabel className="px-2 py-1 text-[10px] font-medium text-subtle">
+              نما
+            </DropdownMenuLabel>
+            <DropdownMenuItem onClick={() => changePeriodView('calendar')}>
+              <CalendarDays className="size-3.5 text-muted-foreground" />
+              <span>تقویم</span>
+              {periodView === 'calendar' && <RiCheckLine className="ms-auto size-3.5" />}
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => changePeriodView('list')}>
+              <RiListUnordered className="size-3.5 text-muted-foreground" />
+              <span>فهرست</span>
+              {periodView === 'list' && <RiCheckLine className="ms-auto size-3.5" />}
+            </DropdownMenuItem>
+          </>
+        )}
+
+        {range === 'all' && (
+          <>
+            <DropdownMenuLabel className="px-2 py-1 text-[10px] font-medium text-subtle">
+              نما
+            </DropdownMenuLabel>
+            <DropdownMenuItem onClick={() => changeView('list')}>
+              <RiListUnordered className="size-3.5 text-muted-foreground" />
+              <span>لیست</span>
+              {view === 'list' && <RiCheckLine className="ms-auto size-3.5" />}
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => changeView('board')}>
+              <RiLayoutColumnLine className="size-3.5 text-muted-foreground" />
+              <span>تخته</span>
+              {view === 'board' && <RiCheckLine className="ms-auto size-3.5" />}
+            </DropdownMenuItem>
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+
+  /** A drag that carries `migrate:` is a task from the inbox; dropping it on
+   *  the day schedules it there. Drops inside the stream are handled there. */
+  const handleTodayDrop = async (event: React.DragEvent) => {
+    setIsDropTarget(false);
+    const payload = event.dataTransfer.getData('text/plain');
+    if (!payload.startsWith('migrate:')) return;
+    event.preventDefault();
+    await taskRepo.update(payload.slice('migrate:'.length), { due_date: selectedDateKey });
+    refresh();
+  };
+
+  /* Today: clean single reading column inside the main workspace surface.
+     «همه کارها», mini calendar, and AI assistant live in the shell's utility panel. */
+  if (range === 'today') {
+    return (
+      <div
+        dir="rtl"
+        className={`flex min-h-0 w-full flex-1 flex-col overflow-hidden transition-colors ${
+          enteredTodayFromAll ? 'today-enter-from-right' : ''
+        } ${isDropTarget ? 'ring-1 ring-inset ring-foreground/25' : ''}`}
+        onDragOver={(event) => {
+          if (!event.dataTransfer.types.includes('text/plain')) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = 'move';
+          setIsDropTarget(true);
+        }}
+        onDragLeave={(event) => {
+          if (event.currentTarget.contains(event.relatedTarget as Node)) return;
+          setIsDropTarget(false);
+        }}
+        onDrop={handleTodayDrop}
+      >
+        <MobileScrollArea
+          className="min-h-0 flex-1"
+          contentClassName="mx-auto flex min-h-full w-full max-w-[780px] flex-col pb-10"
+        >
+          <header className="flex items-start justify-between gap-2 px-4 pt-5 sm:px-5">
+            <div className="min-w-0">
+              <h1 className="truncate font-darvish text-[28px] font-semibold leading-9 tracking-normal text-foreground">
+                {selectedWeekday}
+              </h1>
+              <p className="mt-0.5 truncate text-[12px] leading-5 text-muted-foreground">
+                {formatJalaliDisplay(selectedJalali)}
+                {selectedDateKey === todayKey && (
+                  <span className="ms-1.5 text-foreground/65">· امروز</span>
+                )}
+              </p>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1.5 pt-0.5">
+              {selectedDateKey !== todayKey && (
+                <button
+                  type="button"
+                  onClick={() => onSelectDate(todayKey)}
+                  className="flex h-8 items-center gap-1.5 rounded-full bg-foreground px-3.5 text-[12px] font-semibold text-background shadow-xs outline-none transition-opacity hover:opacity-90 cursor-pointer"
+                >
+                  <RiArrowGoBackLine className="size-3.5 shrink-0" />
+                  <span>رفتن به امروز</span>
+                </button>
+              )}
+              <Tooltip content="روز قبلی" side="bottom">
+                <button
+                  type="button"
+                  onClick={() => onSelectDate(addJalaliDays(selectedDateKey, -1))}
+                  aria-label="قبلی"
+                  className="flex size-8 items-center justify-center rounded-full bg-secondary/70 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+                >
+                  <RiArrowRightSLine className="size-4" />
+                </button>
+              </Tooltip>
+              <Tooltip content="روز بعدی" side="bottom">
+                <button
+                  type="button"
+                  onClick={() => onSelectDate(addJalaliDays(selectedDateKey, 1))}
+                  aria-label="بعدی"
+                  className="flex size-8 items-center justify-center rounded-full bg-secondary/70 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+                >
+                  <RiArrowLeftSLine className="size-4" />
+                </button>
+              </Tooltip>
+            </div>
+          </header>
+
+          <MonthDayStrip
+            selectedDateKey={selectedDateKey}
+            onSelectDate={onSelectDate}
+            datesWithTasks={datesWithTasks}
+            onAddTask={
+              onAddTaskForDate ??
+              ((key) => {
+                onSelectDate(key);
+                onOpenAdd();
+              })
+            }
+          />
+
+          <DayInsightBanner
+            selectedDateKey={selectedDateKey}
+            selectedWeekday={selectedWeekday}
+            tasks={tasks}
+            events={events}
+          />
+
+          <YesterdayRolloverCard
+            selectedDateKey={selectedDateKey}
+            tasks={tasks}
+            onTasksChanged={() => {
+              void load();
+              onTaskChanged?.();
+            }}
+          />
+
+          <div className="w-full flex-1">{todayContent}</div>
+        </MobileScrollArea>
+      </div>
+    );
+  }
 
   return (
     <div dir="rtl" className="flex min-h-0 w-full flex-1 flex-col">
@@ -316,93 +611,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
       <header className="w-full shrink-0 px-5 pt-8 sm:px-6 sm:pt-10">
         <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
           {/* Right (start in RTL): the period switch. */}
-          <div className="flex min-w-0 items-center">
-            <DropdownMenu open={rangeMenuOpen} onOpenChange={setRangeMenuOpen}>
-              <DropdownMenuTrigger asChild>
-                <button
-                  type="button"
-                  aria-label="انتخاب دوره و نما"
-                  className="flex h-8 items-center gap-1.5 rounded-lg border border-border/70 bg-card/70 px-2.5 text-[12px] font-medium text-foreground outline-none transition-colors hover:bg-secondary/60"
-                >
-                  <RangeIcon className="size-3.5 shrink-0 text-muted-foreground" />
-                  <span>{currentRange.label}</span>
-                  <RiArrowDownSLine className="size-3.5 shrink-0 text-muted-foreground" />
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" sideOffset={6} className="w-[300px] p-1.5" style={{ zIndex: 700 }}>
-                <DropdownMenuLabel className="px-1.5 py-1 text-[10px] font-medium text-subtle">
-                  دوره
-                </DropdownMenuLabel>
-                <div
-                  role="group"
-                  aria-label="انتخاب دوره"
-                  className="grid grid-cols-5 gap-0.5 rounded-xl bg-secondary/60 p-0.5"
-                >
-                  {RANGES.map((item) => {
-                    const active = item.id === range;
-                    const Icon = item.Icon;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => {
-                          onRangeChange(item.id);
-                          setRangeMenuOpen(false);
-                        }}
-                        aria-pressed={active}
-                        className={`flex min-w-0 flex-col items-center gap-1.5 rounded-[9px] px-1 py-2 text-[10.5px] font-medium transition-colors ${
-                          active
-                            ? 'bg-card text-foreground shadow-sm'
-                            : 'text-muted-foreground hover:bg-card/50 hover:text-foreground'
-                        }`}
-                      >
-                        <Icon className="size-4 shrink-0" />
-                        <span className="truncate">{item.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {(calendarRange || range === 'all') && <DropdownMenuSeparator />}
-
-                {calendarRange && (
-                  <>
-                    <DropdownMenuLabel className="px-2 py-1 text-[10px] font-medium text-subtle">
-                      نما
-                    </DropdownMenuLabel>
-                    <DropdownMenuItem onClick={() => changePeriodView('calendar')}>
-                      <CalendarDays className="size-3.5 text-muted-foreground" />
-                      <span>تقویم</span>
-                      {periodView === 'calendar' && <RiCheckLine className="ms-auto size-3.5" />}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => changePeriodView('list')}>
-                      <RiListUnordered className="size-3.5 text-muted-foreground" />
-                      <span>فهرست</span>
-                      {periodView === 'list' && <RiCheckLine className="ms-auto size-3.5" />}
-                    </DropdownMenuItem>
-                  </>
-                )}
-
-                {range === 'all' && (
-                  <>
-                    <DropdownMenuLabel className="px-2 py-1 text-[10px] font-medium text-subtle">
-                      نما
-                    </DropdownMenuLabel>
-                    <DropdownMenuItem onClick={() => changeView('list')}>
-                      <RiListUnordered className="size-3.5 text-muted-foreground" />
-                      <span>لیست</span>
-                      {view === 'list' && <RiCheckLine className="ms-auto size-3.5" />}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => changeView('board')}>
-                      <RiLayoutColumnLine className="size-3.5 text-muted-foreground" />
-                      <span>تخته</span>
-                      {view === 'board' && <RiCheckLine className="ms-auto size-3.5" />}
-                    </DropdownMenuItem>
-                  </>
-                )}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
+          <div className="flex min-w-0 items-center">{rangeMenu}</div>
 
           {/* Centre: the period itself. The arrows hug the title, so the title
               keeps the same anchor while the sides change. */}
@@ -445,6 +654,68 @@ export const TasksView: React.FC<TasksViewProps> = ({
 
           {/* Left (end): how this period is shown, and the way in to add. */}
           <div className="flex items-center justify-end gap-1.5">
+            {range === 'all' && (
+              <>
+                <DropdownMenu open={allFilterOpen} onOpenChange={setAllFilterOpen}>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      type="button"
+                      aria-label="فیلتر کارها"
+                      className="flex h-8 items-center gap-1 rounded-md border border-border/70 px-2.5 text-[11.5px] font-medium text-foreground outline-none transition-colors hover:bg-foreground/[0.05]"
+                    >
+                      <span>{activeAllFilter.label}</span>
+                      <RiArrowDownSLine className="size-3.5 shrink-0 text-muted-foreground" />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent
+                    align="end"
+                    sideOffset={6}
+                    className="w-[168px] p-1.5"
+                    style={{ zIndex: 700 }}
+                  >
+                    <DropdownMenuLabel className="px-1.5 py-1 text-[10px] font-medium text-subtle">
+                      نمایش
+                    </DropdownMenuLabel>
+                    {ALL_FILTERS.map((item) => (
+                      <DropdownMenuItem key={item.id} onClick={() => changeAllFilter(item.id)}>
+                        <span>{item.label}</span>
+                        {allFilter === item.id && <RiCheckLine className="ms-auto size-3.5" />}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+
+                <DropdownMenu open={allSortOpen} onOpenChange={setAllSortOpen}>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      type="button"
+                      aria-label={`مرتب‌سازی · ${activeAllSort.label}`}
+                      title={`مرتب‌سازی · ${activeAllSort.label}`}
+                      className="flex size-8 items-center justify-center rounded-md border border-border/70 text-muted-foreground outline-none transition-colors hover:bg-foreground/[0.05] hover:text-foreground"
+                    >
+                      <ListFilter className="size-4" />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent
+                    align="end"
+                    sideOffset={6}
+                    className="w-[168px] p-1.5"
+                    style={{ zIndex: 700 }}
+                  >
+                    <DropdownMenuLabel className="px-1.5 py-1 text-[10px] font-medium text-subtle">
+                      مرتب‌سازی
+                    </DropdownMenuLabel>
+                    {ALL_SORTS.map((item) => (
+                      <DropdownMenuItem key={item.id} onClick={() => changeAllSort(item.id)}>
+                        <span>{item.label}</span>
+                        {allSort === item.id && <RiCheckLine className="ms-auto size-3.5" />}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </>
+            )}
+
             <button
               type="button"
               onClick={onOpenAdd}
@@ -466,16 +737,21 @@ export const TasksView: React.FC<TasksViewProps> = ({
           className="flex-1"
           contentClassName="mx-auto w-full max-w-[1000px] pb-0 pt-0 flex min-h-full flex-col"
         >
-          <div key={`${range}-${view}`} className="tab-pane flex w-full flex-1 flex-col pt-3">
+          <div
+            key={`${range}-${view}`}
+            className={`flex w-full flex-1 flex-col pt-3 ${
+              range === 'all' ? 'all-pane-settle' : 'tab-pane'
+            }`}
+          >
             {range === 'all' ? (
               <TodoView
                 chromeless
+                filter={allFilter}
+                sort={allSort}
                 viewMode={view === 'board' ? 'kanban' : 'list'}
                 onViewModeChange={(mode) => changeView(mode === 'kanban' ? 'board' : 'list')}
                 onTaskChanged={refresh}
               />
-            ) : range === 'today' ? (
-              todayContent
             ) : groups.length === 0 ? (
               <p className="px-1 py-10 text-center text-[12.5px] text-muted-foreground">
                 {range === 'year' ? 'امسال کاری ثبت نشده' : 'در این دوره کاری ثبت نشده'}

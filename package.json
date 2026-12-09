@@ -38,6 +38,7 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "typecheck": "tsc --noEmit",
+    "bench:focus": "node scripts/bench-focus-controls.mjs",
     "preview": "vite preview",
     "android:sync": "pnpm run build && npx cap sync android",
     "android:build": "pnpm run android:sync && cmd /c \"cd /d android && .\\\\gradlew.bat assembleRelease --no-daemon\" && powershell -Command \"Copy-Item -Force android\\\\app\\\\build\\\\outputs\\\\apk\\\\release\\\\app-release.apk -Destination .\\\\Box-release.apk; Copy-Item -Force android\\\\app\\\\build\\\\outputs\\\\apk\\\\release\\\\app-release.apk -Destination .\\\\Box-debug.apk\"",
@@ -47,6 +48,7 @@
     "android:run": "npx cap run android",
     "desktop:build": "vite build && electron-builder --win --dir",
     "desktop:dist": "vite build && electron-builder --win portable",
+    "desktop:dist:win": "vite build && electron-builder --win portable nsis zip --publish never",
     "desktop:dist:mac": "vite build && electron-builder --mac",
     "desktop:dev": "electron ."
   },
@@ -125,11 +127,44 @@
       "!node_modules/**/*"
     ],
     "win": {
-      "target": "dir",
+      "target": [
+        {
+          "target": "dir",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
       "icon": "build/icon.ico"
     },
     "portable": {
       "artifactName": "Box-${version}-portable.exe"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "Box",
+      "artifactName": "Box-${version}-setup.exe"
     },
     "mac": {
       "target": [

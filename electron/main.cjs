@@ -7,6 +7,7 @@ const {
   ipcMain,
   nativeImage,
   protocol,
+  screen,
   session,
   shell,
 } = require('electron');
@@ -14,6 +15,11 @@ const path = require('node:path');
 const fs = require('node:fs/promises');
 const fsSync = require('node:fs');
 const { startMcpServer } = require('./mcp-server.cjs');
+const {
+  normalizeFocusHudState,
+  focusHudSignature,
+  buildThumbarModel,
+} = require('./focus-hud-state.cjs');
 
 // The renderer is loaded from a scheme instead of file:// so every absolute
 // path the web build already uses (/assets, /fonts, /Boxs) keeps working.
@@ -80,6 +86,206 @@ async function serveApp(request) {
 }
 
 let mainWindow = null;
+
+// ---------------------------------------------------------------------------
+// Windows focus surface: a compact always-on-top clock beside the taskbar,
+// plus the thumbnail-toolbar buttons shown when the taskbar icon is hovered.
+// ---------------------------------------------------------------------------
+const IS_WINDOWS = process.platform === 'win32';
+const FOCUS_HUD_WIDTH = 310;
+const FOCUS_HUD_HEIGHT = 66;
+let focusHudWindow = null;
+let focusHudReady = false;
+let focusHudDismissed = false;
+let thumbarSignature = '';
+let focusHudState = {
+  visible: false,
+  timerState: 'idle',
+  remainingSeconds: 0,
+  durationSeconds: 1,
+  taskTitle: 'تمرکز آزاد',
+  soundLabel: 'بدون صدا',
+  hasSound: false,
+  isSoundPlaying: false,
+};
+
+function focusHudDisplay() {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    return screen.getDisplayMatching(mainWindow.getBounds());
+  }
+  return screen.getPrimaryDisplay();
+}
+
+function positionFocusHudWindow() {
+  if (!IS_WINDOWS || !focusHudWindow || focusHudWindow.isDestroyed()) return;
+  const { workArea } = focusHudDisplay();
+  const target = {
+    x: Math.round(workArea.x + workArea.width - FOCUS_HUD_WIDTH - 12),
+    y: Math.round(workArea.y + workArea.height - FOCUS_HUD_HEIGHT - 10),
+    width: FOCUS_HUD_WIDTH,
+    height: FOCUS_HUD_HEIGHT,
+  };
+  const current = focusHudWindow.getBounds();
+  if (
+    current.x === target.x &&
+    current.y === target.y &&
+    current.width === target.width &&
+    current.height === target.height
+  ) {
+    return;
+  }
+  // setPosition can inflate a frameless window on Windows at non-100% DPI;
+  // setting all four bounds keeps the pill exactly 312×96 DIP.
+  focusHudWindow.setBounds(target, false);
+}
+
+function createFocusHudWindow() {
+  if (!IS_WINDOWS) return null;
+  if (focusHudWindow && !focusHudWindow.isDestroyed()) return focusHudWindow;
+
+  const win = new BrowserWindow({
+    title: 'Box Focus Timer',
+    width: FOCUS_HUD_WIDTH,
+    height: FOCUS_HUD_HEIGHT,
+    frame: false,
+    thickFrame: false,
+    transparent: true,
+    backgroundColor: '#00000000',
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    closable: false,
+    focusable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    show: false,
+    hasShadow: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'focus-hud-preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+
+  focusHudWindow = win;
+  focusHudReady = false;
+
+  try {
+    win.setAlwaysOnTop(true, 'screen-saver');
+    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  } catch (error) {
+    console.warn('Focus timer could not be pinned above other windows:', error);
+  }
+
+  win.on('closed', () => {
+    if (focusHudWindow === win) {
+      focusHudWindow = null;
+      focusHudReady = false;
+    }
+  });
+
+  win.webContents.on('did-finish-load', () => {
+    focusHudReady = true;
+    if (!focusHudState.visible || focusHudDismissed || win.isDestroyed()) return;
+    positionFocusHudWindow();
+    win.showInactive();
+    win.webContents.send('focus-hud:state', focusHudState);
+  });
+
+  void win.loadFile(path.join(__dirname, 'focus-hud.html')).catch((error) => {
+    console.warn('Focus timer could not load:', error);
+  });
+
+  return win;
+}
+
+function hideFocusHudWindow() {
+  if (focusHudWindow && !focusHudWindow.isDestroyed() && focusHudWindow.isVisible()) {
+    focusHudWindow.hide();
+  }
+}
+
+function showFocusHudWindow() {
+  if (focusHudDismissed) return;
+  const win = createFocusHudWindow();
+  if (!win || win.isDestroyed() || !focusHudReady) return;
+  positionFocusHudWindow();
+  if (!win.isVisible()) win.showInactive();
+  win.webContents.send('focus-hud:state', focusHudState);
+}
+
+function updateThumbarButtons(state) {
+  if (!IS_WINDOWS || !mainWindow || mainWindow.isDestroyed()) return;
+  if (typeof mainWindow.setThumbarButtons !== 'function') return;
+
+  const signature = focusHudSignature(state);
+  if (signature === thumbarSignature) return;
+
+  if (!state.visible) {
+    try {
+      mainWindow.setThumbarButtons([]);
+    } catch (error) {
+      console.warn('Taskbar focus buttons could not be cleared:', error);
+    }
+    thumbarSignature = signature;
+    return;
+  }
+
+  const icon = (name) => nativeImage.createFromPath(path.join(__dirname, 'taskbar', `${name}.png`));
+  const buttons = buildThumbarModel(state).map((button) => ({
+    tooltip: button.tooltip,
+    icon: icon(button.iconName),
+    // Windows rejects the whole toolbar when an enabled button carries an
+    // explicit `enabled` flag; only disabled buttons need a flag here.
+    ...(button.enabled ? {} : { flags: ['disabled'] }),
+    click: () =>
+      sendFocusCommand(button.command, { bringToFront: Boolean(button.bringToFront) }),
+  }));
+
+  try {
+    const added = mainWindow.setThumbarButtons(buttons);
+    if (added) {
+      thumbarSignature = signature;
+    } else {
+      // Windows can refuse the toolbar before the taskbar button exists. Leave
+      // the signature unset so the next focus update or window show retries.
+      console.warn('Taskbar focus buttons were not added yet.');
+    }
+  } catch (error) {
+    console.warn('Taskbar focus buttons could not be updated:', error);
+  }
+}
+
+function applyFocusHudState(payload) {
+  focusHudState = normalizeFocusHudState(payload);
+  updateThumbarButtons(focusHudState);
+
+  if (!IS_WINDOWS) return;
+  if (!focusHudState.visible) {
+    focusHudDismissed = false;
+    hideFocusHudWindow();
+    return;
+  }
+  if (focusHudDismissed) {
+    hideFocusHudWindow();
+    return;
+  }
+
+  createFocusHudWindow();
+  showFocusHudWindow();
+}
+
+function sendFocusCommand(command, { bringToFront = false } = {}) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (bringToFront) {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+  }
+  mainWindow.webContents.send('focus:command', command);
+}
 
 app.setName('Box');
 // A hard-coded AppUserModelID only resolves when a Start-menu shortcut carries
@@ -158,11 +364,15 @@ function createWindow() {
   });
 
   mainWindow = win;
+  updateThumbarButtons(focusHudState);
 
   const showWindowSafely = () => {
     if (!win.isDestroyed() && !win.isVisible()) {
       win.show();
     }
+    // A thumbnail toolbar needs a real taskbar button, which does not exist
+    // until the window has been shown at least once.
+    updateThumbarButtons(focusHudState);
   };
   win.once('ready-to-show', showWindowSafely);
   setTimeout(showWindowSafely, 2500);
@@ -321,6 +531,7 @@ function createWindow() {
   };
   win.on('maximize', sendMaximized);
   win.on('unmaximize', sendMaximized);
+  win.on('move', positionFocusHudWindow);
 
   win.webContents.setWindowOpenHandler(({ url }) => {
     openExternalSafely(url);
@@ -346,6 +557,8 @@ function createWindow() {
 
   win.on('closed', () => {
     mainWindow = null;
+    if (focusHudWindow && !focusHudWindow.isDestroyed()) focusHudWindow.destroy();
+    focusHudWindow = null;
   });
 }
 
@@ -434,6 +647,22 @@ ipcMain.on('app:notify', (_event, payload) => {
 // taskbar icon that changed after creation, so this uses the overlay badge the
 // shell does refresh (always painted in the button's corner). The same minutes
 // go into the window title, which is what Windows shows on hover.
+ipcMain.on('focus:hud', (event, payload) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) return;
+  applyFocusHudState(payload);
+});
+
+ipcMain.on('focus-hud:command', (event, command) => {
+  if (!focusHudWindow || event.sender !== focusHudWindow.webContents) return;
+  if (command === 'dismiss') {
+    focusHudDismissed = true;
+    hideFocusHudWindow();
+    return;
+  }
+  if (!['open', 'toggle', 'sound', 'add-minute'].includes(command)) return;
+  sendFocusCommand(command, { bringToFront: command === 'open' });
+});
+
 ipcMain.on('focus:badge', (event, payload) => {
   const win = BrowserWindow.fromWebContents(event.sender);
   if (!win || win.isDestroyed()) return;
@@ -524,11 +753,20 @@ if (hasSingleInstanceLock) {
     createWindow();
     startMcpSafely();
 
+    screen.on('display-metrics-changed', positionFocusHudWindow);
+    screen.on('display-added', positionFocusHudWindow);
+    screen.on('display-removed', positionFocusHudWindow);
+
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();
     });
   });
 }
+
+app.on('before-quit', () => {
+  if (focusHudWindow && !focusHudWindow.isDestroyed()) focusHudWindow.destroy();
+  focusHudWindow = null;
+});
 
 app.on('window-all-closed', () => {
   mcpServer?.dispose();

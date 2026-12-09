@@ -523,6 +523,53 @@
   --surface-2: 47 31% 94%;         /* #F5F3EC */
 }
 
+/* ==========================================================================
+   جاذبه (Gravity — Google Antigravity Dark)
+   Pixel-matched to the Antigravity desktop shell: obsidian #070709 main canvas,
+   unified #111015 sidebar & frame, crisp #131217 floating menus with #27262B
+   hairline borders, flat #252429 highlights, and fast directional surface motion.
+   ========================================================================== */
+[data-theme="gravity-dark"] {
+  color-scheme: dark;
+
+  --background: 240 12% 3.1%;       /* #070709 — deep obsidian main container */
+  --foreground: 240 14% 94%;        /* #EFEFF4 — primary crisp text */
+  --card: 252 13% 7.6%;             /* #121117 — embedded cards */
+  --card-foreground: 240 14% 94%;
+  --popover: 252 12% 8.0%;          /* #131217 — floating menus, submenus, tooltips */
+  --popover-foreground: 240 14% 94%;
+  --primary: 240 12% 94%;           /* #EFEFF4 — monochrome high-contrast primary */
+  --primary-foreground: 240 12% 5%; /* #0B0B0E */
+  --secondary: 252 6% 15.1%;        /* #252429 — active menu row & "+ New" pill */
+  --secondary-foreground: 240 14% 94%;
+  --muted: 250 10% 11%;             /* #1A1920 */
+  --muted-foreground: 248 5% 72%;   /* #B5B4BC — sidebar & menu items */
+  --accent: 252 6% 15.1%;           /* #252429 — neutral interactive hover */
+  --accent-foreground: 240 14% 94%;
+  --destructive: 355 78% 62%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 250 6% 16%;             /* #27262B — crisp hairline border */
+  --input: 250 6% 18.5%;            /* #2D2C32 */
+  --ring: 218 89% 64%;              /* #528FF5 — Antigravity blue focus/status */
+  --radius: 0.625rem;
+
+  --sidebar: 252 14% 7.3%;          /* #111015 — unified sidebar & titlebar shell */
+  --sidebar-foreground: 240 14% 94%;
+  --sidebar-border: 250 9% 13.5%;   /* #201F26 — quiet container edge */
+  --fg-subtle: 248 4% 49%;          /* #7B7A82 — section headers, ages, quiet icons */
+  --surface-2: 250 12% 9.8%;        /* #17161D — composer & elevated panels */
+
+  /* Antigravity motion curves: fast exponential ease-out, crisp exit. */
+  --gravity-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --gravity-ease-hover: cubic-bezier(0.2, 0, 0, 1);
+  --gravity-ease-out: cubic-bezier(0.4, 0, 1, 1);
+  --gravity-dur: 145ms;
+  --gravity-dur-exit: 100ms;
+  --gravity-menu-shadow:
+    0 12px 32px -4px rgb(0 0 0 / 0.68),
+    0 4px 12px -2px rgb(0 0 0 / 0.45);
+}
+
 body {
   font-family: 'Estedad', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   user-select: none;
@@ -541,7 +588,8 @@ body {
 .desktop-titlebar {
   -webkit-app-region: drag;
 }
-.desktop-titlebar .desktop-no-drag {
+.desktop-titlebar .desktop-no-drag,
+.desktop-titlebar :where(button, a, input, select, textarea, [role='button']) {
   -webkit-app-region: no-drag;
 }
 
@@ -699,6 +747,90 @@ body {
 
 .animate-sheet-down {
   animation: sheetSlideDown 0.24s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+/*
+ * Edge drawers (the phone menu, the tablet utility panel) arrive from the side
+ * they belong to, so the surface they cover looks pushed rather than swapped.
+ */
+@keyframes drawerInRight {
+  from {
+    transform: translateX(28px);
+    opacity: 0.4;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+@keyframes drawerInLeft {
+  from {
+    transform: translateX(-28px);
+    opacity: 0.4;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+
+.animate-drawer-in-right {
+  animation: drawerInRight 0.26s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-drawer-in-left {
+  animation: drawerInLeft 0.26s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-drawer-in-right,
+  .animate-drawer-in-left {
+    animation: none;
+  }
+}
+
+/*
+ * A full-page note replaces the whole main surface on phones. It slides in
+ * from the side it came from and slides back out, so the workspace behind
+ * feels pushed aside rather than swapped in one frame.
+ */
+@keyframes notePageIn {
+  from {
+    transform: translateX(-22px) scale(0.995);
+    opacity: 0.35;
+  }
+  to {
+    transform: translateX(0) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes notePageOut {
+  from {
+    transform: translateX(0) scale(1);
+    opacity: 1;
+  }
+  to {
+    transform: translateX(-22px) scale(0.995);
+    opacity: 0;
+  }
+}
+
+.note-page-enter {
+  animation: notePageIn 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.note-page-exit {
+  animation: notePageOut 0.17s cubic-bezier(0.4, 0, 1, 1) both;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .note-page-enter,
+  .note-page-exit {
+    animation: none;
+  }
 }
 
 /* Day Tooltip Smooth Fade Keyframes */
@@ -1670,28 +1802,20 @@ body {
   scrollbar-width: none;  /* Firefox */
 }
 
-/* Subtle, smooth micro-animation for newly added tasks in Today stream */
+/* Subtle, compositor-only entrance for newly added tasks */
 @keyframes taskSmoothInsert {
   0% {
     opacity: 0;
-    transform: translateY(-8px) scale(0.985);
-    background-color: hsl(var(--primary) / 0.12);
-  }
-  35% {
-    opacity: 1;
-    transform: translateY(0) scale(1.006);
-    background-color: hsl(var(--primary) / 0.08);
+    transform: translate3d(0, -6px, 0) scale(0.985);
   }
   100% {
     opacity: 1;
-    transform: translateY(0) scale(1);
-    background-color: transparent;
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
 .animate-task-insert {
-  animation: taskSmoothInsert 700ms cubic-bezier(0.16, 1, 0.3, 1) both;
-  will-change: transform, opacity, background-color;
+  animation: taskSmoothInsert 230ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 /* Authentic Hand-Drawn Irregular Multi-Line Pencil Strike-through */
@@ -1719,7 +1843,7 @@ body {
   background-repeat: no-repeat;
   background-position: right 52%;
   background-size: 100% 15px;
-  animation: pencilStrikeDrawMultiLine 460ms cubic-bezier(0.22, 0.9, 0.32, 1) forwards;
+  animation: pencilStrikeDrawMultiLine 260ms cubic-bezier(0.22, 0.9, 0.32, 1) forwards;
   /* Default Variant 1: Classic organic graphite stroke */
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 16' preserveAspectRatio='none'%3E%3Cdefs%3E%3Cfilter id='p1' x='-10%25' y='-30%25' width='120%25' height='160%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.36 0.12' numOctaves='3' result='noise'/%3E%3CfeDisplacementMap in='SourceGraphic' in2='noise' scale='2.2' xChannelSelector='R' yChannelSelector='G'/%3E%3C/filter%3E%3C/defs%3E%3Cpath d='M2 8.5 C 16 6.2, 34 10.8, 52 7.6 C 70 10.4, 88 6.8, 118 8.2' fill='none' stroke='%2352525b' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round' filter='url(%23p1)' opacity='0.96'/%3E%3Cpath d='M3 9 C 18 7, 38 10, 58 8 C 78 10, 98 7.5, 117 8.5' fill='none' stroke='%23a1a1aa' stroke-width='1.1' stroke-linecap='round' stroke-dasharray='12 3 18 3 8 2' opacity='0.75'/%3E%3C/svg%3E");
 }
@@ -1983,24 +2107,61 @@ body {
   }
 }
 
-/* The assistant panel slides in from the right, toward the app content. */
+/* The assistant panel glides smoothly upward from the box dock and leaves cleanly. */
 @keyframes assistantPanelIn {
   from {
     opacity: 0;
-    transform: translateX(30px) scale(0.97);
+    transform: translate3d(0, 10px, 0) scale(0.965);
   }
   to {
     opacity: 1;
-    transform: translateX(0) scale(1);
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes assistantPanelOut {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.97);
   }
 }
 
 .assistant-panel-in {
-  animation: assistantPanelIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) both;
+  transform-origin: bottom right;
+  animation: assistantPanelIn 175ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.assistant-panel-out {
+  transform-origin: bottom right;
+  animation: assistantPanelOut 125ms cubic-bezier(0.4, 0, 1, 1) both;
+  pointer-events: none;
+}
+
+html[data-theme="gravity-dark"] .assistant-dock-panel {
+  background-color: #111015;
+  border-color: #27262b;
+  border-radius: 12px;
+  box-shadow:
+    0 20px 48px -8px rgb(0 0 0 / 0.78),
+    0 6px 18px -4px rgb(0 0 0 / 0.55);
+}
+
+html[data-theme="gravity-dark"] .assistant-composer-box {
+  background-color: #16151b;
+  border-color: #27262b;
+}
+
+html[data-theme="gravity-dark"] .assistant-composer-box:focus-within {
+  border-color: #3a3943;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .assistant-panel-in {
+  .assistant-panel-in,
+  .assistant-panel-out {
     animation: none;
   }
 }
@@ -2069,4 +2230,856 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
   .chat-bubble-in { animation: none; }
+}
+
+/* ==========================================================================
+   Shared surface motion primitives (Sidebar collapsible, Tooltip, Toast,
+   Recent preview, Picker & Search overlays)
+   ========================================================================== */
+.sidebar-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 190ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.sidebar-collapse[data-open='true'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.sidebar-collapse-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+/* Soft trailing fade under sidebar hover actions so long truncated titles
+   never collide with the Pin & 3-dot buttons. */
+.sidebar-row-actions {
+  background: linear-gradient(
+    to right,
+    hsl(var(--sidebar)) 68%,
+    hsl(var(--sidebar) / 0) 100%
+  );
+  border-radius: 7px 0 0 7px;
+}
+
+.sidebar-item-row:hover .sidebar-row-actions,
+.sidebar-item-row:focus-within .sidebar-row-actions,
+.sidebar-item-row[data-menu-open='true'] .sidebar-row-actions {
+  background: linear-gradient(
+    to right,
+    color-mix(in srgb, hsl(var(--sidebar)) 94%, hsl(var(--foreground)) 6%) 70%,
+    transparent 100%
+  );
+}
+
+@keyframes gravitySlideBottomIn {
+  from { opacity: 0; scale: 0.96; translate: 0 -4px; }
+  to   { opacity: 1; scale: 1;    translate: 0 0; }
+}
+@keyframes gravitySlideBottomOut {
+  from { opacity: 1; scale: 1;    translate: 0 0; }
+  to   { opacity: 0; scale: 0.975; translate: 0 -3px; }
+}
+
+@keyframes gravitySlideTopIn {
+  from { opacity: 0; scale: 0.96; translate: 0 4px; }
+  to   { opacity: 1; scale: 1;    translate: 0 0; }
+}
+@keyframes gravitySlideTopOut {
+  from { opacity: 1; scale: 1;    translate: 0 0; }
+  to   { opacity: 0; scale: 0.975; translate: 0 3px; }
+}
+
+@keyframes gravitySlideLeftIn {
+  from { opacity: 0; scale: 0.96; translate: 6px 0; }
+  to   { opacity: 1; scale: 1;    translate: 0 0; }
+}
+@keyframes gravitySlideLeftOut {
+  from { opacity: 1; scale: 1;    translate: 0 0; }
+  to   { opacity: 0; scale: 0.975; translate: 4px 0; }
+}
+
+@keyframes gravitySlideRightIn {
+  from { opacity: 0; scale: 0.96; translate: -6px 0; }
+  to   { opacity: 1; scale: 1;    translate: 0 0; }
+}
+@keyframes gravitySlideRightOut {
+  from { opacity: 1; scale: 1;    translate: 0 0; }
+  to   { opacity: 0; scale: 0.975; translate: -4px 0; }
+}
+
+@keyframes gravityDialogIn {
+  from { opacity: 0; scale: 0.968; translate: 0 6px; }
+  to   { opacity: 1; scale: 1;     translate: 0 0; }
+}
+@keyframes gravityDialogOut {
+  from { opacity: 1; scale: 1;     translate: 0 0; }
+  to   { opacity: 0; scale: 0.982; translate: 0 4px; }
+}
+
+@keyframes gravityBackdropIn {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+@keyframes gravityBackdropOut {
+  from { opacity: 1; }
+  to   { opacity: 0; }
+}
+
+@keyframes gravityToastIn {
+  from { opacity: 0; scale: 0.96; translate: 0 -8px; }
+  to   { opacity: 1; scale: 1;    translate: 0 0; }
+}
+@keyframes gravityToastOut {
+  from { opacity: 1; scale: 1;    translate: 0 0; }
+  to   { opacity: 0; scale: 0.97; translate: 0 -6px; }
+}
+
+/* Tooltips: directional arrive & leave across all themes, tuned for Antigravity. */
+.app-tooltip[data-side='bottom'][data-state='open']  { animation: gravitySlideBottomIn 130ms cubic-bezier(0.16, 1, 0.3, 1) both; transform-origin: center top; }
+.app-tooltip[data-side='bottom'][data-state='closed']{ animation: gravitySlideBottomOut 90ms cubic-bezier(0.4, 0, 1, 1) both; }
+.app-tooltip[data-side='top'][data-state='open']     { animation: gravitySlideTopIn 130ms cubic-bezier(0.16, 1, 0.3, 1) both; transform-origin: center bottom; }
+.app-tooltip[data-side='top'][data-state='closed']   { animation: gravitySlideTopOut 90ms cubic-bezier(0.4, 0, 1, 1) both; }
+.app-tooltip[data-side='left'][data-state='open']    { animation: gravitySlideLeftIn 130ms cubic-bezier(0.16, 1, 0.3, 1) both; transform-origin: right center; }
+.app-tooltip[data-side='left'][data-state='closed']  { animation: gravitySlideLeftOut 90ms cubic-bezier(0.4, 0, 1, 1) both; }
+.app-tooltip[data-side='right'][data-state='open']   { animation: gravitySlideRightIn 130ms cubic-bezier(0.16, 1, 0.3, 1) both; transform-origin: left center; }
+.app-tooltip[data-side='right'][data-state='closed'] { animation: gravitySlideRightOut 90ms cubic-bezier(0.4, 0, 1, 1) both; }
+
+/* Sidebar hover preview card */
+.recent-preview-card[data-state='open']   { animation: gravitySlideLeftIn 145ms cubic-bezier(0.16, 1, 0.3, 1) both; transform-origin: right top; }
+.recent-preview-card[data-state='closed'] { animation: gravitySlideLeftOut 100ms cubic-bezier(0.4, 0, 1, 1) both; }
+
+/* Toast */
+.app-toast[data-state='open']   { animation: gravityToastIn 170ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+.app-toast[data-state='closed'] { animation: gravityToastOut 130ms cubic-bezier(0.4, 0, 1, 1) both; }
+
+/* Custom popovers & Search modal */
+.app-picker-popover { animation: gravitySlideBottomIn 145ms cubic-bezier(0.16, 1, 0.3, 1) both; transform-origin: center top; }
+.app-search-backdrop { animation: gravityBackdropIn 150ms ease-out both; }
+.app-search-panel { animation: gravityDialogIn 175ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+
+/* ==========================================================================
+   جاذبه (Gravity — Google Antigravity) surface motion & geometry
+   Directional Radix poppers (menus, submenus, context menus, popovers),
+   tooltips, dialogs, day tips, unified shell frame & clean hover states.
+   ========================================================================== */
+
+[data-theme="gravity-dark"] [data-radix-popper-content-wrapper] > [data-state] {
+  transform-origin: var(--radix-popper-transform-origin, center top);
+  background-color: hsl(var(--popover));
+  border-color: hsl(var(--border));
+  box-shadow: var(--gravity-menu-shadow);
+}
+
+[data-theme="gravity-dark"] [data-radix-popper-content-wrapper] > [data-state='open'] {
+  animation: gravitySlideBottomIn var(--gravity-dur) var(--gravity-ease) both;
+}
+[data-theme="gravity-dark"] [data-radix-popper-content-wrapper] > [data-side='top'][data-state='open'] {
+  animation: gravitySlideTopIn var(--gravity-dur) var(--gravity-ease) both;
+}
+[data-theme="gravity-dark"] [data-radix-popper-content-wrapper] > [data-side='left'][data-state='open'] {
+  animation: gravitySlideLeftIn var(--gravity-dur) var(--gravity-ease) both;
+}
+[data-theme="gravity-dark"] [data-radix-popper-content-wrapper] > [data-side='right'][data-state='open'] {
+  animation: gravitySlideRightIn var(--gravity-dur) var(--gravity-ease) both;
+}
+
+[data-theme="gravity-dark"] [data-radix-popper-content-wrapper] > [data-state='closed'] {
+  animation: gravitySlideBottomOut var(--gravity-dur-exit) var(--gravity-ease-out) both;
+}
+[data-theme="gravity-dark"] [data-radix-popper-content-wrapper] > [data-side='top'][data-state='closed'] {
+  animation: gravitySlideTopOut var(--gravity-dur-exit) var(--gravity-ease-out) both;
+}
+[data-theme="gravity-dark"] [data-radix-popper-content-wrapper] > [data-side='left'][data-state='closed'] {
+  animation: gravitySlideLeftOut var(--gravity-dur-exit) var(--gravity-ease-out) both;
+}
+[data-theme="gravity-dark"] [data-radix-popper-content-wrapper] > [data-side='right'][data-state='closed'] {
+  animation: gravitySlideRightOut var(--gravity-dur-exit) var(--gravity-ease-out) both;
+}
+
+/* Tooltips in Gravity: dark obsidian pill with crisp border & shadow */
+html[data-theme="gravity-dark"] .app-tooltip {
+  background-color: #18171e;
+  border-color: #2d2c35;
+  color: #ecebf2;
+  box-shadow:
+    0 8px 24px -4px rgb(0 0 0 / 0.65),
+    0 2px 8px -2px rgb(0 0 0 / 0.45);
+}
+
+html[data-theme="gravity-dark"] .recent-preview-card {
+  background-color: hsl(var(--popover));
+  border-color: hsl(var(--border));
+  box-shadow: var(--gravity-menu-shadow);
+}
+
+/* Dialogs & backdrops */
+[data-theme="gravity-dark"] .app-dialog-content[data-state='open'],
+[data-theme="gravity-dark"] [role='dialog'][data-state='open'],
+[data-theme="gravity-dark"] [role='alertdialog'][data-state='open'] {
+  animation: gravityDialogIn 180ms var(--gravity-ease) both;
+  background-color: hsl(var(--popover));
+  border-color: hsl(var(--border));
+  box-shadow: var(--gravity-menu-shadow);
+}
+
+[data-theme="gravity-dark"] .app-dialog-content[data-state='closed'],
+[data-theme="gravity-dark"] [role='dialog'][data-state='closed'],
+[data-theme="gravity-dark"] [role='alertdialog'][data-state='closed'] {
+  animation: gravityDialogOut 120ms var(--gravity-ease-out) both;
+}
+
+[data-theme="gravity-dark"] .app-dialog-overlay[data-state='open'] {
+  animation: gravityBackdropIn 160ms ease-out both;
+}
+
+[data-theme="gravity-dark"] .app-dialog-overlay[data-state='closed'] {
+  animation: gravityBackdropOut 115ms ease-in both;
+}
+
+/* MonthDayStrip hover card */
+html[data-theme="gravity-dark"] .day-tip-surface,
+html[data-theme="gravity-dark"] .day-tip-closing {
+  background-color: hsl(var(--popover));
+  border-color: hsl(var(--border));
+  box-shadow: var(--gravity-menu-shadow);
+  transform-origin: center top;
+}
+
+html[data-theme="gravity-dark"] .day-tip-surface {
+  animation: gravitySlideBottomIn 145ms var(--gravity-ease) both;
+}
+
+html[data-theme="gravity-dark"] .day-tip-closing {
+  animation: gravitySlideBottomOut 100ms var(--gravity-ease-out) both;
+}
+
+/* Fast, weightless pointer transitions with smooth depth fade. */
+[data-theme="gravity-dark"]
+  :where(button, a, [role='button'], [role='menuitem'], [role='option'], [role='tab']) {
+  transition-property: color, background-color, border-color, box-shadow, opacity, transform;
+  transition-duration: 145ms;
+  transition-timing-function: var(--gravity-ease-hover);
+}
+
+/* Tactile whisper-subtle depth on day-of-week pills, selected controls,
+   and interactive buttons/sections on hover. */
+html[data-theme="gravity-dark"] [aria-label='روزهای ماه'] button:not(:disabled):hover {
+  background-color: hsl(252 8% 12%);
+  box-shadow:
+    inset 0 0 0 1px hsl(0 0% 100% / 0.05),
+    inset 0 1px 0 hsl(0 0% 100% / 0.075),
+    0 1px 4px -1px rgb(0 0 0 / 0.42);
+}
+
+html[data-theme="gravity-dark"] [aria-label='روزهای ماه'] button[aria-pressed='true'] {
+  background-color: #1f1e26;
+  box-shadow:
+    inset 0 0 0 1px hsl(0 0% 100% / 0.06),
+    inset 0 1px 0 hsl(0 0% 100% / 0.09),
+    0 1px 5px -1px rgb(0 0 0 / 0.48);
+}
+
+html[data-theme="gravity-dark"] [aria-label='روزهای ماه'] button[aria-pressed='true']:hover {
+  background-color: #24232c;
+  box-shadow:
+    inset 0 0 0 1px hsl(0 0% 100% / 0.085),
+    inset 0 1px 0 hsl(0 0% 100% / 0.11),
+    0 2px 6px -1px rgb(0 0 0 / 0.5);
+}
+
+html[data-theme="gravity-dark"] [aria-label='روزهای ماه'] button:not(:disabled):active {
+  transform: scale(0.975);
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.45);
+}
+
+/* Selected pills / tabs across the app carry the same subtle raised depth. */
+html[data-theme="gravity-dark"] :where(button, [role='tab']):is([aria-selected='true'], [aria-pressed='true']) {
+  box-shadow:
+    inset 0 0 0 1px hsl(0 0% 100% / 0.055),
+    inset 0 1px 0 hsl(0 0% 100% / 0.08),
+    0 1px 4px -1px rgb(0 0 0 / 0.42);
+}
+
+/* Whisper-subtle hover depth on buttons and interactive sections. */
+html[data-theme="gravity-dark"]
+  :where(button, [role='button']):not(:disabled):not(.sidebar-item-row button):not(.sidebar-notes-row button):not([aria-label='روزهای ماه'] button):hover {
+  box-shadow:
+    inset 0 0 0 1px hsl(0 0% 100% / 0.045),
+    inset 0 1px 0 hsl(0 0% 100% / 0.065),
+    0 1px 2px rgb(0 0 0 / 0.3);
+}
+
+html[data-theme="gravity-dark"] aside[aria-label='ناوبری اصلی'] .sidebar-notes-row:hover {
+  box-shadow:
+    inset 0 0 0 1px hsl(0 0% 100% / 0.04),
+    inset 0 1px 0 hsl(0 0% 100% / 0.055);
+}
+
+/* Antigravity menu items: crisp flat #252429 highlight, #F6F5FA text, zero bounce. */
+html[data-theme="gravity-dark"] [role='menuitem'],
+html[data-theme="gravity-dark"] [role='menuitemcheckbox'],
+html[data-theme="gravity-dark"] [role='menuitemradio'],
+html[data-theme="gravity-dark"] [role='option'] {
+  color: #bebdc5;
+  border-radius: 6px;
+  transition: background-color 110ms var(--gravity-ease-hover), color 110ms var(--gravity-ease-hover);
+}
+
+html[data-theme="gravity-dark"] [role='menuitem'] svg,
+html[data-theme="gravity-dark"] [role='menuitemcheckbox'] svg,
+html[data-theme="gravity-dark"] [role='menuitemradio'] svg,
+html[data-theme="gravity-dark"] [role='option'] svg {
+  color: #9e9da6;
+  transition: color 110ms var(--gravity-ease-hover);
+}
+
+html[data-theme="gravity-dark"] [role='menuitem']:is([data-highlighted], [data-state='open'], :hover, :focus-visible),
+html[data-theme="gravity-dark"] [role='menuitemcheckbox']:is([data-highlighted], :hover, :focus-visible),
+html[data-theme="gravity-dark"] [role='menuitemradio']:is([data-highlighted], :hover, :focus-visible),
+html[data-theme="gravity-dark"] [role='option']:is([data-highlighted], :hover, :focus-visible) {
+  background-color: #252429;
+  color: #f6f5fa;
+}
+
+html[data-theme="gravity-dark"] [role='menuitem']:is([data-highlighted], [data-state='open'], :hover, :focus-visible) svg,
+html[data-theme="gravity-dark"] [role='menuitemcheckbox']:is([data-highlighted], :hover, :focus-visible) svg,
+html[data-theme="gravity-dark"] [role='menuitemradio']:is([data-highlighted], :hover, :focus-visible) svg,
+html[data-theme="gravity-dark"] [role='option']:is([data-highlighted], :hover, :focus-visible) svg {
+  color: #f0eff6;
+}
+
+html[data-theme="gravity-dark"] [role='menuitem'].text-destructive:is([data-highlighted], :hover, :focus-visible) {
+  background-color: rgb(244 63 94 / 0.14);
+  color: #fb7185;
+}
+
+html[data-theme="gravity-dark"] [role='menuitem'].text-destructive:is([data-highlighted], :hover, :focus-visible) svg {
+  color: #fb7185;
+}
+
+/* Pointer hover already highlights menu rows cleanly; keyboard keeps focus ring. */
+html[data-theme="gravity-dark"] [role='menuitem']:hover,
+html[data-theme="gravity-dark"] [role='menuitemcheckbox']:hover,
+html[data-theme="gravity-dark"] [role='menuitemradio']:hover,
+html[data-theme="gravity-dark"] [role='option']:hover {
+  outline: none;
+}
+
+/* Unified Antigravity shell frame: titlebar + sidebar share one seamless #111015 canvas,
+   and the main content container sits inset in #070709 with a crisp 12px radius & hairline. */
+html[data-theme="gravity-dark"] .app-desktop-titlebar {
+  background-color: hsl(var(--sidebar));
+  border-bottom-color: transparent;
+}
+
+html[data-theme="gravity-dark"] .app-desktop-titlebar-band {
+  border-inline-end-color: transparent;
+}
+
+@media (min-width: 768px) {
+  html[data-theme="gravity-dark"] .app-shell-main-wrap {
+    padding-top: 0;
+    padding-bottom: 8px;
+    padding-inline-end: 8px;
+    padding-inline-start: 0;
+  }
+
+  html[data-theme="gravity-dark"] .app-shell-main-surface {
+    background-color: hsl(var(--background));
+    border-radius: 12px;
+    border: 1px solid #1e1d24;
+  }
+}
+
+html[data-theme="gravity-dark"] .overdue-summary-card {
+  border-radius: 14px;
+  background-color: rgb(31 30 38 / 0.34);
+  border-color: hsl(0 0% 100% / 0.065);
+  box-shadow: inset 0 1px 0 hsl(0 0% 100% / 0.045);
+}
+
+/* Concentric Antigravity corner scale inside the 12px main container:
+   12px outer frame & modals -> 9px split panels -> 8px cards -> 7px sub-cards. */
+html[data-theme="gravity-dark"] .rounded-\[22px\] {
+  border-radius: 12px;
+}
+
+html[data-theme="gravity-dark"] #app-content .rounded-\[20px\],
+html[data-theme="gravity-dark"] #app-content .rounded-\[22px\],
+html[data-theme="gravity-dark"] #app-content .rounded-3xl {
+  border-radius: 9px;
+}
+
+html[data-theme="gravity-dark"] #app-content .rounded-2xl,
+html[data-theme="gravity-dark"] .day-tip-surface,
+html[data-theme="gravity-dark"] .day-tip-closing,
+html[data-theme="gravity-dark"] .app-picker-popover {
+  border-radius: 8px;
+}
+
+html[data-theme="gravity-dark"] #app-content .rounded-xl {
+  border-radius: 7px;
+}
+
+html[data-theme="gravity-dark"] .app-dialog-content,
+html[data-theme="gravity-dark"] .app-search-panel {
+  border-radius: 12px;
+}
+
+/* Sidebar: flat #111015 frame, raised active row with subtle top-light depth,
+   crisp hover fills and seamless trailing fade mask under Pin + 3-dot buttons. */
+html[data-theme="gravity-dark"] aside[aria-label='ناوبری اصلی'] {
+  background-image: none;
+  background-color: hsl(var(--sidebar));
+  box-shadow: none;
+}
+
+html[data-theme="gravity-dark"] aside[aria-label='ناوبری اصلی'] .sidebar-primary-action[data-state='open'] {
+  background-color: #1f1e26;
+  color: #f4f3f9;
+  box-shadow:
+    inset 0 0 0 1px hsl(0 0% 100% / 0.055),
+    inset 0 1px 0 hsl(0 0% 100% / 0.08),
+    0 1px 3px rgb(0 0 0 / 0.38);
+}
+
+html[data-theme="gravity-dark"] aside[aria-label='ناوبری اصلی'] button[aria-current='page']:not(.sidebar-notes-row button):not(.sidebar-item-row button),
+html[data-theme="gravity-dark"] aside[aria-label='ناوبری اصلی'] .sidebar-notes-row[data-active='true'],
+html[data-theme="gravity-dark"] aside[aria-label='ناوبری اصلی'] .sidebar-item-row[data-active='true'] {
+  background-color: #1f1e26;
+  color: #f4f3f9;
+  box-shadow:
+    inset 0 0 0 1px hsl(0 0% 100% / 0.055),
+    inset 0 1px 0 hsl(0 0% 100% / 0.08),
+    0 1px 4px -1px rgb(0 0 0 / 0.45);
+}
+
+html[data-theme="gravity-dark"] aside[aria-label='ناوبری اصلی'] button[aria-current='page']:not(.sidebar-notes-row button):not(.sidebar-item-row button):hover,
+html[data-theme="gravity-dark"] aside[aria-label='ناوبری اصلی'] .sidebar-notes-row[data-active='true']:hover,
+html[data-theme="gravity-dark"] aside[aria-label='ناوبری اصلی'] .sidebar-item-row[data-active='true']:hover {
+  background-color: #24232c;
+  box-shadow:
+    inset 0 0 0 1px hsl(0 0% 100% / 0.08),
+    inset 0 1px 0 hsl(0 0% 100% / 0.1),
+    0 2px 5px -1px rgb(0 0 0 / 0.48);
+}
+
+html[data-theme="gravity-dark"] aside[aria-label='ناوبری اصلی'] .sidebar-item-row:hover,
+html[data-theme="gravity-dark"] aside[aria-label='ناوبری اصلی'] .sidebar-item-row:focus-within {
+  background-color: #1c1b22;
+  box-shadow:
+    inset 0 0 0 1px hsl(0 0% 100% / 0.038),
+    inset 0 1px 0 hsl(0 0% 100% / 0.055);
+}
+
+html[data-theme="gravity-dark"] aside[aria-label='ناوبری اصلی'] .sidebar-item-row[data-menu-open='true'] {
+  background-color: #222129;
+  box-shadow:
+    inset 0 0 0 1px hsl(0 0% 100% / 0.05),
+    inset 0 1px 0 hsl(0 0% 100% / 0.07);
+}
+
+/* Task & stream cards: matched to the overdue summary card surface
+   (rgb(31 30 38 / 0.34), subtle hairline & top light), balanced 14px corners
+   and zero outer drop shadow. Card-to-card spacing stays the shared 6px
+   rhythm, so every task surface reads the same in both themes. */
+html[data-theme="gravity-dark"] #app-content .task-item-card,
+html[data-theme="gravity-dark"] .task-item-card,
+html[data-theme="gravity-dark"] #app-content .folder-tile,
+html[data-theme="gravity-dark"] #app-content .note-list-row {
+  border-radius: 14px;
+  background-color: rgb(31 30 38 / 0.34);
+  border-color: hsl(0 0% 100% / 0.065);
+  box-shadow: inset 0 1px 0 hsl(0 0% 100% / 0.045);
+  transition:
+    background-color 140ms var(--gravity-ease-hover),
+    border-color 140ms var(--gravity-ease-hover),
+    box-shadow 140ms var(--gravity-ease-hover);
+}
+
+html[data-theme="gravity-dark"] #app-content .task-item-card:hover,
+html[data-theme="gravity-dark"] #app-content .task-item-card:focus-within,
+html[data-theme="gravity-dark"] .task-item-card:hover,
+html[data-theme="gravity-dark"] .task-item-card:focus-within,
+html[data-theme="gravity-dark"] #app-content .folder-tile:hover,
+html[data-theme="gravity-dark"] #app-content .folder-tile:focus-within,
+html[data-theme="gravity-dark"] #app-content .note-list-row:hover,
+html[data-theme="gravity-dark"] #app-content .note-list-row:focus-within {
+  background-color: rgb(36 35 44 / 0.52);
+  border-color: hsl(0 0% 100% / 0.09);
+  box-shadow: inset 0 1px 0 hsl(0 0% 100% / 0.068);
+}
+
+html[data-theme="gravity-dark"] #app-content .task-item-card[data-menu-open='true'],
+html[data-theme="gravity-dark"] .task-item-card[data-menu-open='true'] {
+  background-color: rgb(40 39 49 / 0.68);
+  border-color: hsl(0 0% 100% / 0.11);
+  box-shadow: inset 0 1px 0 hsl(0 0% 100% / 0.085);
+}
+
+html[data-theme="gravity-dark"] #app-content .task-item-card[data-very-overdue='true'],
+html[data-theme="gravity-dark"] .task-item-card[data-very-overdue='true'] {
+  background-color: rgb(244 63 94 / 0.08);
+  border-color: rgb(244 63 94 / 0.18);
+  box-shadow: inset 0 1px 0 rgb(251 113 133 / 0.08);
+}
+
+html[data-theme="gravity-dark"] #app-content .task-item-card[data-very-overdue='true']:hover,
+html[data-theme="gravity-dark"] #app-content .task-item-card[data-very-overdue='true']:focus-within,
+html[data-theme="gravity-dark"] .task-item-card[data-very-overdue='true']:hover,
+html[data-theme="gravity-dark"] .task-item-card[data-very-overdue='true']:focus-within {
+  background-color: rgb(244 63 94 / 0.13);
+  border-color: rgb(244 63 94 / 0.25);
+}
+
+html[data-theme="gravity-dark"] .stream-row-hover {
+  transition:
+    background-color 140ms var(--gravity-ease-hover),
+    box-shadow 140ms var(--gravity-ease-hover);
+}
+
+html[data-theme="gravity-dark"] .stream-row-hover:hover {
+  background-color: #1c1b22 !important;
+  box-shadow:
+    inset 0 0 0 1px hsl(0 0% 100% / 0.038),
+    inset 0 1px 0 hsl(0 0% 100% / 0.055);
+}
+
+html[data-theme="gravity-dark"] .sidebar-item-row:hover .sidebar-row-actions,
+html[data-theme="gravity-dark"] .sidebar-item-row:focus-within .sidebar-row-actions {
+  background: linear-gradient(to right, #1c1b22 72%, rgb(28 27 34 / 0) 100%);
+}
+
+html[data-theme="gravity-dark"] .sidebar-item-row[data-menu-open='true'] .sidebar-row-actions {
+  background: linear-gradient(to right, #222129 72%, rgb(34 33 41 / 0) 100%);
+}
+
+html[data-theme="gravity-dark"] .sidebar-row-icon-btn:hover {
+  background-color: #2b2a33;
+  color: #f5f4fa;
+}
+
+/* Focus timer & dock glass pill harmonization for Gravity */
+[data-theme="gravity-dark"] {
+  --focus-stroke-start: #3c3b46;
+  --focus-stroke-end: #24232b;
+  --focus-dark-theme: #2a2932;
+  --focus-track-neutral: rgba(255, 255, 255, 0.08);
+}
+
+[data-theme="gravity-dark"] .theme-glass-pill,
+[data-theme="gravity-dark"] .theme-add-btn {
+  background: linear-gradient(135deg, #25242c 0%, #17161d 100%) !important;
+  border: 1px solid #2e2d36 !important;
+  box-shadow: 0 4px 14px -2px rgb(0 0 0 / 0.65) !important;
+}
+
+[data-theme="gravity-dark"] .theme-glass-pill:hover,
+[data-theme="gravity-dark"] .theme-add-btn:hover {
+  background: linear-gradient(135deg, #2e2d36 0%, #1d1c24 100%) !important;
+  border-color: #3d3c47 !important;
+}
+
+/* ==========================================================================
+   Today <-> All Tasks horizontal split & fullscreen motion
+   Purely horizontal push/pull: Inbox enters from the left pushing Today right;
+   fullscreen slides Today off to the right while Inbox takes the full width.
+   ========================================================================== */
+@keyframes todayEnterFromRight {
+  from {
+    opacity: 0;
+    transform: translate3d(32px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes allPaneSettle {
+  from {
+    opacity: 0.72;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.today-enter-from-right {
+  animation: todayEnterFromRight 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.all-pane-settle {
+  animation: allPaneSettle 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-collapse,
+  .app-tooltip,
+  .recent-preview-card,
+  .app-toast,
+  .app-picker-popover,
+  .app-search-backdrop,
+  .app-search-panel,
+  .today-enter-from-right,
+  .all-pane-settle,
+  [data-theme="gravity-dark"] [data-radix-popper-content-wrapper] > [data-state],
+  [data-theme="gravity-dark"] [role='dialog'][data-state],
+  [data-theme="gravity-dark"] [role='alertdialog'][data-state],
+  [data-theme="gravity-dark"] .app-dialog-content[data-state],
+  [data-theme="gravity-dark"] .app-dialog-overlay[data-state],
+  [data-theme="gravity-dark"] .day-tip-surface,
+  [data-theme="gravity-dark"] .day-tip-closing,
+  html[data-depth] [data-radix-popper-content-wrapper] > [data-state],
+  html[data-depth] [role='dialog'][data-state],
+  html[data-depth] [role='alertdialog'][data-state],
+  html[data-depth] .app-dialog-content[data-state],
+  html[data-depth] .app-dialog-overlay[data-state] {
+    animation: none !important;
+    transition-duration: 0.01ms !important;
+    scale: none !important;
+    translate: none !important;
+  }
+}
+
+/* ==========================================================================
+   Phase 1 (Refined): 4 Surface Modes (dark-sidebar, light-sidebar, dark, light),
+   Font & Text Scale, and Exact Gravity Depth / Motion (off | low | medium | high)
+   ========================================================================== */
+
+html[data-text-scale="sm"] {
+  font-size: 14.5px;
+}
+html[data-text-scale="md"] {
+  font-size: 16px;
+}
+html[data-text-scale="lg"] {
+  font-size: 17.5px;
+}
+
+html[data-font="dana"] body {
+  font-family: 'Dana', 'Estedad', system-ui, sans-serif;
+}
+html[data-font="darvish"] body {
+  font-family: 'Darvish', 'Dana', system-ui, sans-serif;
+}
+
+/* 1) Dark Sidebar + Light Main Workspace */
+html[data-surface="dark-sidebar"] {
+  --sidebar: 240 13% 7.8%;
+  --sidebar-foreground: 240 14% 94%;
+  --sidebar-border: 240 8% 15%;
+}
+
+html[data-surface="dark-sidebar"] aside[aria-label='ناوبری اصلی'],
+html[data-surface="dark-sidebar"] .app-desktop-titlebar {
+  color-scheme: dark;
+  --foreground: 240 14% 94%;
+  --muted-foreground: 240 6% 70%;
+  --fg-subtle: 240 5% 52%;
+  --secondary: 240 7% 16%;
+  --secondary-foreground: 240 14% 94%;
+  --muted: 240 8% 13%;
+  --border: 240 8% 17%;
+  --input: 240 8% 20%;
+  --background: 240 13% 7.8%;
+  --card: 240 10% 11%;
+  background-color: hsl(var(--sidebar));
+  color: hsl(var(--sidebar-foreground));
+}
+
+/* 2) Light Sidebar + Dark Main Workspace */
+html[data-surface="light-sidebar"] {
+  --sidebar: 44 18% 95%;
+  --sidebar-foreground: 240 10% 10%;
+  --sidebar-border: 40 12% 87%;
+}
+
+html[data-surface="light-sidebar"] aside[aria-label='ناوبری اصلی'],
+html[data-surface="light-sidebar"] .app-desktop-titlebar {
+  color-scheme: light;
+  --foreground: 240 10% 10%;
+  --muted-foreground: 240 5% 42%;
+  --fg-subtle: 240 4% 52%;
+  --secondary: 40 14% 89%;
+  --secondary-foreground: 240 10% 10%;
+  --muted: 40 14% 91%;
+  --border: 40 12% 86%;
+  --input: 40 12% 82%;
+  --background: 44 18% 95%;
+  --card: 0 0% 100%;
+  background-color: hsl(var(--sidebar));
+  color: hsl(var(--sidebar-foreground));
+}
+
+html[data-surface="dark-sidebar"] .app-desktop-titlebar,
+html[data-surface="light-sidebar"] .app-desktop-titlebar {
+  border-bottom-color: transparent;
+}
+
+@media (min-width: 768px) {
+  html[data-surface="dark-sidebar"] .app-shell-main-wrap,
+  html[data-surface="light-sidebar"] .app-shell-main-wrap {
+    padding-top: 0;
+    padding-bottom: 8px;
+    padding-inline-end: 8px;
+    padding-inline-start: 0;
+  }
+
+  html[data-surface="dark-sidebar"] .app-shell-main-surface,
+  html[data-surface="light-sidebar"] .app-shell-main-surface {
+    background-color: hsl(var(--background));
+    border-radius: 12px;
+    border: 1px solid hsl(var(--border) / 0.8);
+  }
+}
+
+/* ==========================================================================
+   Exact Gravity Depth & Motion — generalized to ALL themes via data-depth
+   Zero heavy outer drop shadows on cards: purely whisper-subtle inset hairline,
+   top-edge specular light, crisp floating menu shadow, and fast directional motion.
+   ========================================================================== */
+html[data-depth] {
+  --depth-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --depth-ease-hover: cubic-bezier(0.2, 0, 0, 1);
+  --depth-ease-out: cubic-bezier(0.4, 0, 1, 1);
+  --depth-dur: 145ms;
+  --depth-dur-exit: 100ms;
+}
+
+/* Light workspace specular & hairline tokens (zero heavy drop shadow) */
+html[data-depth="low"] {
+  --depth-card-inset: inset 0 1px 0 hsl(0 0% 100% / 0.55);
+  --depth-card-hover-inset: inset 0 1px 0 hsl(0 0% 100% / 0.75);
+  --depth-pill-active: inset 0 0 0 1px hsl(0 0% 0% / 0.05), inset 0 1px 0 hsl(0 0% 100% / 0.7);
+  --depth-menu-shadow: 0 8px 20px -4px rgb(0 0 0 / 0.12), 0 2px 6px -2px rgb(0 0 0 / 0.06);
+}
+
+html[data-depth="medium"] {
+  --depth-card-inset: inset 0 0 0 1px hsl(0 0% 0% / 0.03), inset 0 1px 0 hsl(0 0% 100% / 0.75);
+  --depth-card-hover-inset: inset 0 0 0 1px hsl(0 0% 0% / 0.055), inset 0 1px 0 hsl(0 0% 100% / 0.9);
+  --depth-pill-active: inset 0 0 0 1px hsl(0 0% 0% / 0.065), inset 0 1px 0 hsl(0 0% 100% / 0.85), 0 1px 2px rgb(0 0 0 / 0.06);
+  --depth-menu-shadow: 0 12px 30px -4px rgb(0 0 0 / 0.14), 0 4px 10px -2px rgb(0 0 0 / 0.07);
+}
+
+html[data-depth="high"] {
+  --depth-card-inset: inset 0 0 0 1px hsl(0 0% 0% / 0.05), inset 0 1px 0 hsl(0 0% 100% / 0.9), 0 1px 2px rgb(0 0 0 / 0.04);
+  --depth-card-hover-inset: inset 0 0 0 1px hsl(0 0% 0% / 0.08), inset 0 1px 0 hsl(0 0% 100% / 1), 0 2px 6px -2px rgb(0 0 0 / 0.07);
+  --depth-pill-active: inset 0 0 0 1px hsl(0 0% 0% / 0.09), inset 0 1px 0 hsl(0 0% 100% / 0.95), 0 1px 4px -1px rgb(0 0 0 / 0.10);
+  --depth-menu-shadow: 0 16px 36px -6px rgb(0 0 0 / 0.18), 0 4px 12px -2px rgb(0 0 0 / 0.09);
+}
+
+/* Dark workspace specular & hairline tokens (matching Gravity's exact values) */
+html.dark[data-depth="low"] {
+  --depth-card-inset: inset 0 1px 0 hsl(0 0% 100% / 0.03);
+  --depth-card-hover-inset: inset 0 1px 0 hsl(0 0% 100% / 0.05);
+  --depth-pill-active: inset 0 0 0 1px hsl(0 0% 100% / 0.04), inset 0 1px 0 hsl(0 0% 100% / 0.06);
+  --depth-menu-shadow: 0 10px 26px -4px rgb(0 0 0 / 0.52), 0 2px 8px -2px rgb(0 0 0 / 0.34);
+}
+
+html.dark[data-depth="medium"] {
+  --depth-card-inset: inset 0 1px 0 hsl(0 0% 100% / 0.045);
+  --depth-card-hover-inset: inset 0 1px 0 hsl(0 0% 100% / 0.068);
+  --depth-pill-active: inset 0 0 0 1px hsl(0 0% 100% / 0.055), inset 0 1px 0 hsl(0 0% 100% / 0.08), 0 1px 4px -1px rgb(0 0 0 / 0.42);
+  --depth-menu-shadow: 0 12px 32px -4px rgb(0 0 0 / 0.65), 0 4px 12px -2px rgb(0 0 0 / 0.42);
+}
+
+html.dark[data-depth="high"] {
+  --depth-card-inset: inset 0 0 0 1px hsl(0 0% 100% / 0.045), inset 0 1px 0 hsl(0 0% 100% / 0.075);
+  --depth-card-hover-inset: inset 0 0 0 1px hsl(0 0% 100% / 0.075), inset 0 1px 0 hsl(0 0% 100% / 0.11);
+  --depth-pill-active: inset 0 0 0 1px hsl(0 0% 100% / 0.08), inset 0 1px 0 hsl(0 0% 100% / 0.11), 0 2px 6px -1px rgb(0 0 0 / 0.5);
+  --depth-menu-shadow: 0 16px 40px -4px rgb(0 0 0 / 0.72), 0 5px 14px -2px rgb(0 0 0 / 0.48);
+}
+
+/* Directional Radix popper & dialog motion on ALL themes whenever depth != off */
+html[data-depth="low"] [data-radix-popper-content-wrapper] > [data-state],
+html[data-depth="medium"] [data-radix-popper-content-wrapper] > [data-state],
+html[data-depth="high"] [data-radix-popper-content-wrapper] > [data-state] {
+  transform-origin: var(--radix-popper-transform-origin, center top);
+  box-shadow: var(--depth-menu-shadow);
+}
+
+html[data-depth="low"] [data-radix-popper-content-wrapper] > [data-state='open'],
+html[data-depth="medium"] [data-radix-popper-content-wrapper] > [data-state='open'],
+html[data-depth="high"] [data-radix-popper-content-wrapper] > [data-state='open'] {
+  animation: gravitySlideBottomIn var(--depth-dur) var(--depth-ease) both;
+}
+
+html[data-depth="low"] [data-radix-popper-content-wrapper] > [data-side='top'][data-state='open'],
+html[data-depth="medium"] [data-radix-popper-content-wrapper] > [data-side='top'][data-state='open'],
+html[data-depth="high"] [data-radix-popper-content-wrapper] > [data-side='top'][data-state='open'] {
+  animation: gravitySlideTopIn var(--depth-dur) var(--depth-ease) both;
+}
+
+html[data-depth="low"] [data-radix-popper-content-wrapper] > [data-state='closed'],
+html[data-depth="medium"] [data-radix-popper-content-wrapper] > [data-state='closed'],
+html[data-depth="high"] [data-radix-popper-content-wrapper] > [data-state='closed'] {
+  animation: gravitySlideBottomOut var(--depth-dur-exit) var(--depth-ease-out) both;
+}
+
+html[data-depth="low"] .app-dialog-content[data-state='open'],
+html[data-depth="medium"] .app-dialog-content[data-state='open'],
+html[data-depth="high"] .app-dialog-content[data-state='open'],
+html[data-depth="low"] [role='dialog'][data-state='open'],
+html[data-depth="medium"] [role='dialog'][data-state='open'],
+html[data-depth="high"] [role='dialog'][data-state='open'] {
+  animation: gravityDialogIn 180ms var(--depth-ease) both;
+  box-shadow: var(--depth-menu-shadow);
+}
+
+html[data-depth="low"] .app-dialog-content[data-state='closed'],
+html[data-depth="medium"] .app-dialog-content[data-state='closed'],
+html[data-depth="high"] .app-dialog-content[data-state='closed'],
+html[data-depth="low"] [role='dialog'][data-state='closed'],
+html[data-depth="medium"] [role='dialog'][data-state='closed'],
+html[data-depth="high"] [role='dialog'][data-state='closed'] {
+  animation: gravityDialogOut 120ms var(--depth-ease-out) both;
+}
+
+html[data-depth="low"] :where(button, a, [role='button'], [role='menuitem'], [role='option'], [role='tab']),
+html[data-depth="medium"] :where(button, a, [role='button'], [role='menuitem'], [role='option'], [role='tab']),
+html[data-depth="high"] :where(button, a, [role='button'], [role='menuitem'], [role='option'], [role='tab']) {
+  transition-property: color, background-color, border-color, box-shadow, opacity, transform;
+  transition-duration: 145ms;
+  transition-timing-function: var(--depth-ease-hover);
+}
+
+/* Gravity-style whisper-subtle inset top-light on cards (zero outer drop shadow) */
+html[data-depth="low"] .task-item-card,
+html[data-depth="medium"] .task-item-card,
+html[data-depth="high"] .task-item-card,
+html[data-depth="low"] .folder-tile,
+html[data-depth="medium"] .folder-tile,
+html[data-depth="high"] .folder-tile {
+  box-shadow: var(--depth-card-inset);
+  transition:
+    background-color 140ms var(--depth-ease-hover),
+    border-color 140ms var(--depth-ease-hover),
+    box-shadow 140ms var(--depth-ease-hover);
+}
+
+html[data-depth="low"] .task-item-card:hover,
+html[data-depth="medium"] .task-item-card:hover,
+html[data-depth="high"] .task-item-card:hover,
+html[data-depth="low"] .folder-tile:hover,
+html[data-depth="medium"] .folder-tile:hover,
+html[data-depth="high"] .folder-tile:hover {
+  box-shadow: var(--depth-card-hover-inset);
+}
+
+html[data-depth="low"] :where(button, [role='tab']):is([aria-selected='true'], [aria-pressed='true']),
+html[data-depth="medium"] :where(button, [role='tab']):is([aria-selected='true'], [aria-pressed='true']),
+html[data-depth="high"] :where(button, [role='tab']):is([aria-selected='true'], [aria-pressed='true']) {
+  box-shadow: var(--depth-pill-active);
+}
+
+/* Depth OFF: completely flat, instant UI */
+html[data-depth="off"] .task-item-card,
+html[data-depth="off"] .folder-tile {
+  box-shadow: none !important;
 }

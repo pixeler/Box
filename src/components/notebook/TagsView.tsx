@@ -102,7 +102,6 @@ export const TagsView: React.FC = () => {
   const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
 
   useEffect(() => {
-    if (!desktop) return;
     setHeaderSlot(document.getElementById('app-header-slot'));
   }, []);
 
@@ -588,7 +587,7 @@ export const TagsView: React.FC = () => {
 
   return (
     <div className="flex h-full w-full select-none flex-col overflow-hidden font-sans" dir="rtl">
-      {desktop && headerSlot && tagTitlebar && createPortal(tagTitlebar, headerSlot)}
+      {headerSlot && tagTitlebar && createPortal(tagTitlebar, headerSlot)}
 
       {!activeTag && (
         <div className="w-full shrink-0 px-5 pt-10 sm:px-6 sm:pt-12">

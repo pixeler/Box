@@ -110,11 +110,11 @@ export const SearchModal: React.FC<SearchModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start pt-[10vh] sm:pt-[14vh] justify-center p-4 bg-black/60 backdrop-blur-sm select-none animate-in fade-in duration-200"
+      className="app-search-backdrop fixed inset-0 z-50 flex items-start pt-[10vh] sm:pt-[14vh] justify-center p-4 bg-black/60 backdrop-blur-sm select-none"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-xl bg-card text-card-foreground rounded-3xl shadow-2xl border border-border/80 overflow-hidden flex flex-col max-h-[75vh]"
+        className="app-search-panel w-full max-w-xl bg-popover text-popover-foreground rounded-2xl shadow-2xl border border-border overflow-hidden flex flex-col max-h-[75vh]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header Search Input */}

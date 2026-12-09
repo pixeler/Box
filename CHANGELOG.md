@@ -7,7 +7,18 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-09
+
 ### Added
+- **Demo mode** in Settings → About. One small button fills the workspace with
+  sample tasks, notes, labels, boxes, events and focus sessions across the
+  current month and year, for screenshots and videos. It runs in its own local
+  database and turns cloud sync off, so real data is never touched; *exit demo
+  mode* in the same place returns to the real workspace.
+- A screenshot of the app in the README, taken in demo mode.
+- Windows builds beyond the portable executable: an `nsis` setup installer and a
+  `zip`, through `pnpm desktop:dist:win`.
+
 - A floating assistant that runs on the user's own model key (Gemini's free
   tier, OpenAI, OpenRouter or any OpenAI-compatible server). It reads tasks and
   notes and can create, edit and delete them through one shared tool layer.

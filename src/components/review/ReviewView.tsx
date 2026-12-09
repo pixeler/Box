@@ -18,6 +18,7 @@ import {
   RiTimerLine,
 } from '@remixicon/react';
 import { focusSessionRepo, taskRepo } from '@/repositories';
+import { Segmented } from '@/components/ui/segmented';
 import type { FocusSession, Task } from '@/types/models';
 import {
   buildInsights,
@@ -279,27 +280,16 @@ export default function ReviewView({ open, onClose, startTab = 'report' }: Revie
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            <div className="flex h-8 items-center gap-0.5 rounded-lg border border-border/60 p-0.5">
-              {[
-                { key: 'report' as const, label: 'گزارش', Icon: RiBarChart2Line },
-                { key: 'week' as const, label: 'مرور هفته', Icon: RiCalendarCheckLine },
-              ].map((item) => (
-                <button
-                  key={item.key}
-                  type="button"
-                  onClick={() => setTab(item.key)}
-                  aria-pressed={tab === item.key}
-                  className={`flex h-7 items-center gap-1 rounded-md px-2 text-[12px] font-medium transition-colors ${
-                    tab === item.key
-                      ? 'bg-secondary text-foreground'
-                      : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  <item.Icon className="size-3.5" />
-                  {item.label}
-                </button>
-              ))}
-            </div>
+            <Segmented
+              ariaLabel="نحوه نمایش مرور"
+              variant="boxed"
+              value={tab}
+              onChange={setTab}
+              items={[
+                { value: 'report', label: 'گزارش', icon: RiBarChart2Line },
+                { value: 'week', label: 'مرور هفته', icon: RiCalendarCheckLine },
+              ]}
+            />
             <button
               type="button"
               onClick={onClose}
