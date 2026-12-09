@@ -22,7 +22,7 @@ jobs:
         include:
           - platform: windows
             os: windows-latest
-            args: --win portable
+            args: --win portable nsis zip
           - platform: linux
             os: ubuntu-latest
             args: --linux deb AppImage
