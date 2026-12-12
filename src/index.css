@@ -13,8 +13,8 @@
 
 @font-face {
   font-family: 'Estedad';
-  src: url('/fonts/Dana/DanaVF.woff2') format('woff2-variations'),
-       url('/fonts/Dana/DanaVF.woff2') format('woff2');
+  src: url('/fonts/Estedad/EstedadVF.woff2') format('woff2-variations'),
+       url('/fonts/Estedad/EstedadVF.woff2') format('woff2');
   font-weight: 100 900;
   font-style: normal;
   font-display: swap;
@@ -2862,6 +2862,9 @@ html[data-text-scale="lg"] {
   font-size: 17.5px;
 }
 
+html[data-font="estedad"] body {
+  font-family: 'Estedad', 'Dana', system-ui, sans-serif;
+}
 html[data-font="dana"] body {
   font-family: 'Dana', 'Estedad', system-ui, sans-serif;
 }

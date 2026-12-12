@@ -7,6 +7,11 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Fixed
+- Choosing the **Estedad** font in Settings → Appearance changed nothing: the
+  option had no CSS rule and its `@font-face` pointed at the Dana file. It now
+  loads the bundled Estedad variable font (SIL OFL 1.1, license included).
+
 ## [0.4.0] - 2026-12-09
 
 ### Added
