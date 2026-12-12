@@ -3,7 +3,9 @@
  * The app ships no key of its own, so this is always the user's own account.
  */
 
-export type AiProviderId = 'google' | 'openai' | 'openrouter' | 'custom';
+export type AiProviderId = 'google' | 'openai' | 'openrouter' | 'opencode' | 'opencode-go' | 'custom';
+
+export type AiReasoningEffort = 'low' | 'high' | 'max';
 
 export interface AiProviderPreset {
   id: AiProviderId;
@@ -13,6 +15,8 @@ export interface AiProviderPreset {
   hint: string;
   keyUrl?: string;
   free?: boolean;
+  /** The service has one endpoint; showing an editable URL only invites typos. */
+  fixedBaseUrl?: boolean;
 }
 
 export const AI_PROVIDERS: AiProviderPreset[] = [
@@ -42,6 +46,24 @@ export const AI_PROVIDERS: AiProviderPreset[] = [
     keyUrl: 'https://openrouter.ai/keys',
   },
   {
+    id: 'opencode',
+    label: 'OpenCode',
+    baseUrl: 'https://opencode.ai/inference/openai/v1',
+    model: 'deepseek-v4.1-flash',
+    hint: 'پرداخت مستقیم از اعتبار کنسول OpenCode؛ کلید را از کنسول بساز.',
+    keyUrl: 'https://opencode.ai/console',
+    fixedBaseUrl: true,
+  },
+  {
+    id: 'opencode-go',
+    label: 'OpenCode Go',
+    baseUrl: 'https://opencode.ai/inference/go/openai/v1',
+    model: 'deepseek-v4.1-flash',
+    hint: 'با اشتراک Go؛ همان کلید کنسول با اشتراک فعال کار می‌کند.',
+    keyUrl: 'https://opencode.ai/console',
+    fixedBaseUrl: true,
+  },
+  {
     id: 'custom',
     label: 'سرویس سازگار با OpenAI',
     baseUrl: '',
@@ -55,6 +77,8 @@ export interface AiConfig {
   apiKey: string;
   model: string;
   baseUrl: string;
+  /** OpenCode's thinking budget; other services ignore it. */
+  reasoningEffort?: AiReasoningEffort;
 }
 
 const CONFIG_KEY = 'box:ai-config';
@@ -64,7 +88,13 @@ export const providerPreset = (id: AiProviderId): AiProviderPreset =>
 
 export const defaultAiConfig = (provider: AiProviderId = 'google'): AiConfig => {
   const preset = providerPreset(provider);
-  return { provider, apiKey: '', model: preset.model, baseUrl: preset.baseUrl };
+  return {
+    provider,
+    apiKey: '',
+    model: preset.model,
+    baseUrl: preset.baseUrl,
+    reasoningEffort: provider === 'opencode' || provider === 'opencode-go' ? 'max' : undefined,
+  };
 };
 
 export const isAiConfigured = (config: AiConfig): boolean =>
@@ -81,12 +111,24 @@ export const loadAiConfig = (): AiConfig => {
         ? (parsed.provider as AiProviderId)
         : 'google';
     const fallback = defaultAiConfig(provider);
+    const baseUrl =
+      typeof parsed.baseUrl === 'string' && parsed.baseUrl.trim() ? parsed.baseUrl : fallback.baseUrl;
+    // A saved OpenCode config without the field still gets the model's best
+    // thinking budget; picking another level in settings overrides it.
+    const reasoningEffort: AiReasoningEffort | undefined =
+      parsed.reasoningEffort === 'low' ||
+      parsed.reasoningEffort === 'high' ||
+      parsed.reasoningEffort === 'max'
+        ? parsed.reasoningEffort
+        : /opencode\.ai/i.test(baseUrl)
+          ? 'max'
+          : undefined;
     return {
       provider,
       apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey : '',
       model: typeof parsed.model === 'string' && parsed.model.trim() ? parsed.model : fallback.model,
-      baseUrl:
-        typeof parsed.baseUrl === 'string' && parsed.baseUrl.trim() ? parsed.baseUrl : fallback.baseUrl,
+      baseUrl,
+      reasoningEffort,
     };
   } catch {
     return defaultAiConfig();
