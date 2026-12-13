@@ -1229,7 +1229,7 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
       handleClose();
     } catch (err) {
       console.error('Failed to duplicate note:', err);
-      toast.show('خطا در تکثیر یادداشت');
+      toast.error('خطا در تکثیر یادداشت');
     }
   };
 
@@ -1298,7 +1298,7 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
       toast.show('نسخه بازگردانی شد');
     } catch (err) {
       console.error('Failed to restore note version:', err);
-      toast.show('بازگردانی نسخه انجام نشد');
+      toast.error('بازگردانی نسخه انجام نشد');
     }
   };
 
@@ -1341,7 +1341,7 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
       toast.show(value ? 'محل استفادهٔ تمپلیت ذخیره شد' : 'پیش‌فرض تمپلیت برداشته شد');
     } catch (err) {
       console.error('Failed to set the template usage:', err);
-      toast.show('ذخیرهٔ محل استفاده انجام نشد');
+      toast.error('ذخیرهٔ محل استفاده انجام نشد');
     }
   };
 
@@ -1370,7 +1370,7 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
       toast.show('متن روزنوشت به نسخهٔ اصلی برگشت');
     } catch (err) {
       console.error('Failed to reset the journal template:', err);
-      toast.show('ریست تمپلیت انجام نشد');
+      toast.error('ریست تمپلیت انجام نشد');
     }
   };
 

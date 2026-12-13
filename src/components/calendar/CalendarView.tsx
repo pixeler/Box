@@ -285,7 +285,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           toast.show(`مدت زمان به ${toPersianDigits(formatDurationPersian(finalDuration))} تنظیم شد`);
         } catch (error) {
           console.error('Failed to update task duration', error);
-          toast.show('خطا در تغییر مدت زمان تسک');
+          toast.error('خطا در تغییر مدت زمان تسک');
         }
       }
     };
@@ -633,7 +633,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       toast.show(`کار به تاریخ ${toPersianDigits(targetDateKey)} منتقل شد`);
     } catch (error) {
       console.error('Failed to move task on drop', error);
-      toast.show('خطا در انتقال کار');
+      toast.error('خطا در انتقال کار');
     }
   };
 

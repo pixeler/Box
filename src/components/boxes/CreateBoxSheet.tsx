@@ -12,7 +12,6 @@ import {
   RiDeleteBinLine,
   RiAddLine,
 } from '@remixicon/react';
-import { kindLabel } from '@/lib/projectProgress';
 
 export const BOX_TEMPLATES = [
   { id: 'Box 2.png', name: 'مقوایی کرافت', allowsCustomIcon: true },
@@ -35,7 +34,7 @@ interface CreateBoxSheetProps {
   parentId?: string | null;
   /** Which kind the form starts on; the caller can still switch it. */
   defaultKind?: BoxKind;
-  /** Lets the caller show its own delete confirmation instead of window.confirm. */
+  /** The caller owns the delete confirmation, so the bin only reports the click. */
   onRequestDelete?: (box: Box) => void;
 }
 
@@ -116,7 +115,7 @@ export const CreateBoxSheet: React.FC<CreateBoxSheetProps> = ({
     if (e) e.preventDefault();
     const cleanTitle = title.trim();
     if (!cleanTitle) {
-      toast.show('لطفاً نام پوشه را وارد کنید');
+      toast.error('لطفاً نام پوشه را وارد کنید');
       titleInputRef.current?.focus();
       return;
     }
@@ -148,31 +147,12 @@ export const CreateBoxSheet: React.FC<CreateBoxSheetProps> = ({
       handleClose();
     } catch (err) {
       console.error('Failed to save box:', err);
-      toast.show('ذخیره انجام نشد');
+      toast.error('ذخیره انجام نشد');
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const handleDelete = async () => {
-    if (!editBox) return;
-
-    if (onRequestDelete) {
-      onRequestDelete(editBox);
-      return;
-    }
-
-    if (window.confirm(`آیا از حذف ${kindLabel(editBox.kind)} «${editBox.title}» مطمئن هستید؟ (تسک‌ها و یادداشت‌های آن حذف نمی‌شوند)`)) {
-      try {
-        await boxRepo.delete(editBox.id);
-        toast.show('حذف شد');
-        onSaved(editBox);
-        handleClose();
-      } catch (err) {
-        console.error('Failed to delete box:', err);
-      }
-    }
-  };
 
   if (!isOpen && !isClosing) return null;
 
@@ -277,10 +257,10 @@ export const CreateBoxSheet: React.FC<CreateBoxSheetProps> = ({
           </h2>
 
           <div className="flex items-center gap-0.5">
-            {editBox && (
+            {editBox && onRequestDelete && (
               <button
                 type="button"
-                onClick={handleDelete}
+                onClick={() => onRequestDelete(editBox)}
                 className="cursor-pointer rounded-full p-1.5 text-rose-500/80 transition-colors hover:bg-rose-500/10 hover:text-rose-500"
                 title="حذف"
               >

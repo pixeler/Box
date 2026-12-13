@@ -80,7 +80,7 @@ export const ProjectBoard: React.FC<ProjectBoardProps> = ({
       onChanged();
     } catch (error) {
       console.error('Failed to save the board columns:', error);
-      toast.show('ذخیرهٔ ستون‌ها انجام نشد');
+      toast.error('ذخیرهٔ ستون‌ها انجام نشد');
     }
   };
 
@@ -107,7 +107,7 @@ export const ProjectBoard: React.FC<ProjectBoardProps> = ({
       toast.show('ستون حذف شد و کارت‌هایش به ستون اول رفتند');
     } catch (error) {
       console.error('Failed to move cards off a removed column:', error);
-      toast.show('جابه‌جایی کارت‌ها انجام نشد');
+      toast.error('جابه‌جایی کارت‌ها انجام نشد');
     }
   };
 
@@ -150,7 +150,7 @@ export const ProjectBoard: React.FC<ProjectBoardProps> = ({
       onChanged();
     } catch (error) {
       console.error('Failed to add a board card:', error);
-      toast.show('ساخت کارت انجام نشد');
+      toast.error('ساخت کارت انجام نشد');
     }
   };
 
@@ -166,7 +166,7 @@ export const ProjectBoard: React.FC<ProjectBoardProps> = ({
       onChanged();
     } catch (error) {
       console.error('Failed to move a board card:', error);
-      toast.show('جابه‌جایی کارت انجام نشد');
+      toast.error('جابه‌جایی کارت انجام نشد');
     }
   };
 

@@ -294,7 +294,7 @@ export const BlockHoverHandles: React.FC = () => {
       );
       toast.show('لینک بلوک کپی شد');
     } catch {
-      toast.show('کپی لینک ممکن نشد');
+      toast.error('کپی لینک ممکن نشد');
     }
     closeMenu();
   };

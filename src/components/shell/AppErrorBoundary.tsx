@@ -77,7 +77,16 @@ export class AppErrorBoundary extends React.Component<
     // user can act on, so it never becomes a visible error card.
     if (/plugin is not implemented on web/i.test(message)) return;
     const stack = reason instanceof Error && reason.stack ? `\n${reason.stack}` : '';
-    this.pushRuntimeError('خطای شبکه یا عملیات ناهمگام', `${message}${stack}`);
+    // A lazy screen that failed to download is not a crash. Say what the user
+    // can do about it instead of showing a bare network error.
+    if (/dynamically imported module|Importing a module script failed/i.test(message)) {
+      this.pushRuntimeError(
+        'بخشی از برنامه بارگذاری نشد',
+        `این خطا بیشتر وقتی رخ می‌دهد که نسخهٔ تازه‌ای منتشر شده یا اتصال قطع شده است. صفحه را دوباره بارگذاری کنید.\n${message}${stack}`
+      );
+      return;
+    }
+    this.pushRuntimeError('خطای ناهمگام', `${message}${stack}`);
   };
 
   private pushRuntimeError(title: string, detail: string) {
@@ -249,6 +258,13 @@ export class AppErrorBoundary extends React.Component<
                 <div className="mb-1 flex items-center justify-between gap-3">
                   <span className="text-xs font-semibold text-destructive">{item.title}</span>
                   <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={this.handleReload}
+                      className="rounded px-1.5 py-0.5 text-[10.5px] text-muted-foreground hover:bg-secondary hover:text-foreground"
+                    >
+                      بارگذاری مجدد
+                    </button>
                     <button
                       type="button"
                       onClick={() =>

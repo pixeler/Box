@@ -537,7 +537,7 @@ export const SidebarFolderTree: React.FC<SidebarFolderTreeProps> = ({
       await loadData();
     } catch (error) {
       console.error('Failed to toggle the note pin:', error);
-      toast.show('تغییر وضعیت سنجاق انجام نشد');
+      toast.error('تغییر وضعیت سنجاق انجام نشد');
     }
   };
 
@@ -548,7 +548,7 @@ export const SidebarFolderTree: React.FC<SidebarFolderTreeProps> = ({
       await loadData();
     } catch (error) {
       console.error('Failed to duplicate the note:', error);
-      toast.show('تکثیر یادداشت انجام نشد');
+      toast.error('تکثیر یادداشت انجام نشد');
     }
   };
 
@@ -563,7 +563,7 @@ export const SidebarFolderTree: React.FC<SidebarFolderTreeProps> = ({
       await loadData();
     } catch (error) {
       console.error('Failed to delete the note:', error);
-      toast.show('حذف یادداشت انجام نشد');
+      toast.error('حذف یادداشت انجام نشد');
     }
   };
 
@@ -572,7 +572,7 @@ export const SidebarFolderTree: React.FC<SidebarFolderTreeProps> = ({
       await navigator.clipboard.writeText(note.title?.trim() || 'بدون عنوان');
       toast.show('عنوان کپی شد');
     } catch {
-      toast.show('کپی عنوان انجام نشد');
+      toast.error('کپی عنوان انجام نشد');
     }
   };
 
@@ -599,7 +599,7 @@ export const SidebarFolderTree: React.FC<SidebarFolderTreeProps> = ({
       await loadData();
     } catch (error) {
       console.error('Failed to delete the folder:', error);
-      toast.show('حذف پوشه انجام نشد');
+      toast.error('حذف پوشه انجام نشد');
     } finally {
       setBoxToDelete(null);
     }

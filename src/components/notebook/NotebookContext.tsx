@@ -339,7 +339,7 @@ export const NotebookProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setNoteEditModalOpen(true);
       } catch (err) {
         console.error('Failed to create new note:', err);
-        toast.show('خطا در ایجاد یادداشت جدید');
+        toast.error('خطا در ایجاد یادداشت جدید');
       }
     },
     [currentFolderId, loadData]
@@ -400,7 +400,7 @@ export const NotebookProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       loadData();
     } catch (err) {
       console.error('Failed to move note on drop:', err);
-      toast.show('خطا در جابه‌جایی یادداشت');
+      toast.error('خطا در جابه‌جایی یادداشت');
     }
   };
 
