@@ -131,7 +131,7 @@ export const TagPickerSheet: React.FC<TagPickerSheetProps> = ({
       setSearch('');
     } catch (error) {
       console.error('Failed to create and assign the tag:', error);
-      toast.show('ساختن برچسب انجام نشد');
+      toast.error('ساختن برچسب انجام نشد');
     } finally {
       setCreating(false);
     }
@@ -169,7 +169,7 @@ export const TagPickerSheet: React.FC<TagPickerSheetProps> = ({
       if (message === 'duplicate-tag') {
         setEditError('برچسبی با همین نام هست.');
       } else {
-        toast.show('ذخیرهٔ برچسب انجام نشد');
+        toast.error('ذخیرهٔ برچسب انجام نشد');
       }
     } finally {
       setSavingEdit(false);

@@ -34,6 +34,7 @@
   "engines": {
     "node": ">=20"
   },
+  "packageManager": "pnpm@10.11.0",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
@@ -42,8 +43,8 @@
     "preview": "vite preview",
     "android:sync": "pnpm run build && npx cap sync android",
     "android:build": "pnpm run android:sync && cmd /c \"cd /d android && .\\\\gradlew.bat assembleRelease --no-daemon\" && powershell -Command \"Copy-Item -Force android\\\\app\\\\build\\\\outputs\\\\apk\\\\release\\\\app-release.apk -Destination .\\\\Box-release.apk; Copy-Item -Force android\\\\app\\\\build\\\\outputs\\\\apk\\\\release\\\\app-release.apk -Destination .\\\\Box-debug.apk\"",
-    "android:install": "C:\\Android\\Sdk\\platform-tools\\adb.exe install -r Box-release.apk",
-    "android:devices": "C:\\Android\\Sdk\\platform-tools\\adb.exe devices -l",
+    "android:install": "adb install -r Box-release.apk",
+    "android:devices": "adb devices -l",
     "android:open": "npx cap open android",
     "android:run": "npx cap run android",
     "desktop:build": "vite build && electron-builder --win --dir",

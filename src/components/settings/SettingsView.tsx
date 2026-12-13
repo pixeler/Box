@@ -58,7 +58,7 @@ import {
   RiRefreshLine,
   RiPlayCircleLine,
 } from '@remixicon/react';
-import type { SettingsSection } from '@/components/profile/ProfileView';
+import type { SettingsSection } from '@/components/profile/settingsTypes';
 
 export type ModernSettingsTab =
   | 'general'
@@ -383,7 +383,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       URL.revokeObjectURL(url);
       toast.show('فایل پشتیبان با موفقیت ذخیره شد');
     } catch {
-      toast.show('خطا در تهیه فایل پشتیبان');
+      toast.error('خطا در تهیه فایل پشتیبان');
     } finally {
       setBusyBackup(false);
     }
@@ -411,7 +411,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       toast.show('بازیابی پشتیبان انجام شد');
       window.location.reload();
     } catch {
-      toast.show('فایل پشتیبان معتبر نیست');
+      toast.error('فایل پشتیبان معتبر نیست');
     } finally {
       setBusyBackup(false);
       e.target.value = '';
@@ -424,7 +424,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       await syncManager.performSync();
       toast.show('همگام‌سازی انجام شد');
     } catch {
-      toast.show('خطا در همگام‌سازی');
+      toast.error('خطا در همگام‌سازی');
     } finally {
       setSyncingNow(false);
     }
@@ -439,7 +439,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       window.location.reload();
     } catch (error) {
       console.error('Failed to build the demo workspace:', error);
-      toast.show('خطا در آماده‌سازی حالت دمو');
+      toast.error('خطا در آماده‌سازی حالت دمو');
       setBusyDemo(false);
     }
   };

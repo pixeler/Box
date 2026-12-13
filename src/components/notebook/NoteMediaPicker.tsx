@@ -42,11 +42,11 @@ export const NoteMediaPicker: React.FC<NoteMediaPickerProps> = ({
     event.target.value = '';
     if (!file) return;
     if (!file.type.startsWith('image/')) {
-      toast.show('لطفاً یک فایل تصویری انتخاب کنید');
+      toast.error('لطفاً یک فایل تصویری انتخاب کنید');
       return;
     }
     if (file.size > 6 * 1024 * 1024) {
-      toast.show('حجم تصویر باید کمتر از ۶ مگابایت باشد');
+      toast.error('حجم تصویر باید کمتر از ۶ مگابایت باشد');
       return;
     }
 

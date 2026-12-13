@@ -35,7 +35,7 @@ interface CreateBoxSheetProps {
   parentId?: string | null;
   /** Which kind the form starts on; the caller can still switch it. */
   defaultKind?: BoxKind;
-  /** Lets the caller show its own delete confirmation instead of window.confirm. */
+  /** Lets the caller show its own delete confirmation instead of the inline one. */
   onRequestDelete?: (box: Box) => void;
 }
 
@@ -59,6 +59,7 @@ export const CreateBoxSheet: React.FC<CreateBoxSheetProps> = ({
   const [selectedIcon, setSelectedIcon] = useState<string>(editBox?.icon || '');
   const [iconOpen, setIconOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const titleInputRef = useRef<HTMLInputElement>(null);
   const stripRef = useRef<HTMLDivElement>(null);
@@ -69,6 +70,7 @@ export const CreateBoxSheet: React.FC<CreateBoxSheetProps> = ({
       setSelectedImage(editBox?.image || 'Box 2.png');
       setSelectedIcon(editBox?.icon || '');
       setIsClosing(false);
+      setConfirmDelete(false);
       const timer = setTimeout(() => {
         titleInputRef.current?.focus();
       }, 50);
@@ -116,7 +118,7 @@ export const CreateBoxSheet: React.FC<CreateBoxSheetProps> = ({
     if (e) e.preventDefault();
     const cleanTitle = title.trim();
     if (!cleanTitle) {
-      toast.show('لطفاً نام پوشه را وارد کنید');
+      toast.error('لطفاً نام پوشه را وارد کنید');
       titleInputRef.current?.focus();
       return;
     }
@@ -148,7 +150,7 @@ export const CreateBoxSheet: React.FC<CreateBoxSheetProps> = ({
       handleClose();
     } catch (err) {
       console.error('Failed to save box:', err);
-      toast.show('ذخیره انجام نشد');
+      toast.error('ذخیره انجام نشد');
     } finally {
       setIsSubmitting(false);
     }
@@ -162,15 +164,21 @@ export const CreateBoxSheet: React.FC<CreateBoxSheetProps> = ({
       return;
     }
 
-    if (window.confirm(`آیا از حذف ${kindLabel(editBox.kind)} «${editBox.title}» مطمئن هستید؟ (تسک‌ها و یادداشت‌های آن حذف نمی‌شوند)`)) {
-      try {
-        await boxRepo.delete(editBox.id);
-        toast.show('حذف شد');
-        onSaved(editBox);
-        handleClose();
-      } catch (err) {
-        console.error('Failed to delete box:', err);
-      }
+    // A first click asks, a second one deletes. No browser dialog.
+    if (!confirmDelete) {
+      setConfirmDelete(true);
+      return;
+    }
+
+    try {
+      await boxRepo.delete(editBox.id);
+      toast.show('حذف شد');
+      onSaved(editBox);
+      handleClose();
+    } catch (err) {
+      console.error('Failed to delete box:', err);
+      setConfirmDelete(false);
+      toast.error('حذف انجام نشد');
     }
   };
 
@@ -333,6 +341,30 @@ export const CreateBoxSheet: React.FC<CreateBoxSheetProps> = ({
             />
             <span className="absolute inset-y-0 end-1.5 flex items-center">{iconPicker}</span>
           </div>
+
+          {confirmDelete && editBox && (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-rose-500/30 bg-rose-500/5 px-3 py-2">
+              <span className="text-[11.5px] leading-5 text-foreground">
+                {kindLabel(editBox.kind)} «{editBox.title}» حذف شود؟
+              </span>
+              <div className="flex shrink-0 items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setConfirmDelete(false)}
+                  className="cursor-pointer rounded-lg px-2 py-1 text-[11.5px] font-medium text-muted-foreground hover:bg-secondary hover:text-foreground"
+                >
+                  انصراف
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDelete}
+                  className="cursor-pointer rounded-lg bg-rose-600 px-2.5 py-1 text-[11.5px] font-semibold text-white hover:bg-rose-500"
+                >
+                  حذف
+                </button>
+              </div>
+            </div>
+          )}
 
           <button
             type="submit"

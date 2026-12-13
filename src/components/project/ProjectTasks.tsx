@@ -75,7 +75,7 @@ export const ProjectTasks: React.FC<ProjectTasksProps> = ({
       await onChanged();
     } catch (error) {
       console.error('Failed to add a project task:', error);
-      toast.show('ساخت کار انجام نشد');
+      toast.error('ساخت کار انجام نشد');
     } finally {
       setSaving(false);
     }

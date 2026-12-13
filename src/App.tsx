@@ -9,7 +9,7 @@ import { PinnedSection } from './components/stream/PinnedSection';
 import { NotebookProvider, useNotebook } from './components/notebook/NotebookContext';
 import { TagsView } from './components/notebook/TagsView';
 import { NoteEditModal } from './components/notebook/LazyNoteEditModal';
-import type { SettingsSection } from './components/profile/ProfileView';
+import type { SettingsSection } from './components/profile/settingsTypes';
 import type { ActiveTab } from './components/navigation/BottomDock';
 import { ToastContainer } from './components/ui/Toast';
 import { AssistantDock } from './components/assistant/AssistantDock';
@@ -22,7 +22,8 @@ import { FocusDesktopListener, FocusMiniBar, FocusTaskListener } from './compone
 const NotebookView = lazy(() =>
   import('./components/notebook/NotebookView').then((m) => ({ default: m.NotebookView }))
 );
-import { syncManager, type SyncState } from './lib/sync';const FocusView = lazy(() =>
+import { syncManager, type SyncState } from './lib/sync';
+const FocusView = lazy(() =>
   import('./components/focus/FocusView').then((m) => ({ default: m.FocusView }))
 );
 const CalendarView = lazy(() =>

@@ -42,7 +42,7 @@ export const MoveNoteModal: React.FC<MoveNoteModalProps> = ({
       onClose();
     } catch (err) {
       console.error('Failed to move note:', err);
-      toast.show('خطا در انتقال یادداشت');
+      toast.error('خطا در انتقال یادداشت');
     }
   };
 

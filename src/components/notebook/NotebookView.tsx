@@ -235,7 +235,7 @@ export const NotebookView: React.FC = () => {
       await loadData();
     } catch (err) {
       console.error('Failed to create folder:', err);
-      toast.show('ساخت پوشه انجام نشد');
+      toast.error('ساخت پوشه انجام نشد');
     } finally {
       setInlineFolderBusy(false);
     }
@@ -592,7 +592,7 @@ export const NotebookView: React.FC = () => {
         await loadData();
       } catch (err) {
         console.error('Failed to move folder:', err);
-        toast.show('جابه‌جایی پوشه انجام نشد');
+        toast.error('جابه‌جایی پوشه انجام نشد');
       }
       return;
     }
@@ -683,7 +683,7 @@ export const NotebookView: React.FC = () => {
       openTemplateEditor(draft);
     } catch (err) {
       console.error('Failed to create a template:', err);
-      toast.show('ساخت تمپلیت انجام نشد');
+      toast.error('ساخت تمپلیت انجام نشد');
     }
   };
 
@@ -694,7 +694,7 @@ export const NotebookView: React.FC = () => {
       toast.show('یک نسخهٔ کپی ساخته شد');
     } catch (err) {
       console.error('Failed to duplicate a template:', err);
-      toast.show('تکثیر تمپلیت انجام نشد');
+      toast.error('تکثیر تمپلیت انجام نشد');
     }
   };
 
@@ -705,7 +705,7 @@ export const NotebookView: React.FC = () => {
       toast.show('تمپلیت حذف شد');
     } catch (err) {
       console.error('Failed to delete a template:', err);
-      toast.show('حذف تمپلیت انجام نشد');
+      toast.error('حذف تمپلیت انجام نشد');
     }
   };
 
@@ -716,7 +716,7 @@ export const NotebookView: React.FC = () => {
       toast.show(usage ? 'محل استفادهٔ تمپلیت ذخیره شد' : 'پیش‌فرض تمپلیت برداشته شد');
     } catch (err) {
       console.error('Failed to set the template usage:', err);
-      toast.show('ذخیرهٔ محل استفاده انجام نشد');
+      toast.error('ذخیرهٔ محل استفاده انجام نشد');
     }
   };
 
@@ -755,7 +755,7 @@ export const NotebookView: React.FC = () => {
       loadData();
     } catch (err) {
       console.error('Failed to delete folder:', err);
-      toast.show('خطا در حذف پوشه');
+      toast.error('خطا در حذف پوشه');
     }
   };
 

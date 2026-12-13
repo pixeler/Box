@@ -120,7 +120,7 @@ export const NoteLinkPickerSheet: React.FC<NoteLinkPickerSheetProps> = ({
       toast.show('یادداشت ساخته و به تسک لینک شد');
     } catch (err) {
       console.error('Failed to create linked note:', err);
-      toast.show('ساخت یادداشت انجام نشد');
+      toast.error('ساخت یادداشت انجام نشد');
     } finally {
       setCreating(false);
     }

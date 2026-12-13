@@ -192,7 +192,7 @@ export const OverdueBanner: React.FC<OverdueBannerProps> = ({
       );
     } catch (err) {
       console.error('Failed to bulk update overdue tasks:', err);
-      toast.show('انتقال کارها انجام نشد');
+      toast.error('انتقال کارها انجام نشد');
     } finally {
       setBusy(false);
     }
