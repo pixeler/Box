@@ -1057,7 +1057,9 @@ export const NotebookView: React.FC = () => {
       {!isInsideBox && (
       <div className="w-full shrink-0 px-5 pt-8 sm:px-6 sm:pt-10">
         <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex min-w-0 items-center gap-2 sm:flex-1">
+          {/* The title keeps a floor width, so a narrow window wraps the toolbar
+              instead of cutting a short page name down to «باک…». */}
+          <div className="flex min-w-0 items-center gap-2 sm:min-w-[8rem] sm:flex-1">
             {!isBoxesView ? (
               <h1 className="truncate font-darvish text-[22px] font-semibold leading-8 tracking-normal text-foreground sm:text-[24px]">
                 یادداشت‌ها
@@ -1071,7 +1073,9 @@ export const NotebookView: React.FC = () => {
             )}
           </div>
 
-          <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+          {/* It may shrink, so a narrow column wraps the buttons onto a second
+              line instead of pushing the last one off the edge. */}
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
             {isBoxesView && currentFolderId !== 'all_notes' && (
               <Tooltip content={currentBox ? 'ساخت زیرباکس' : 'ساخت باکس'} side="bottom">
                 <button

@@ -12,9 +12,11 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   green check, and the toast is a live region, so a screen reader reads it.
 - **Error card**: a failed on-demand screen now says that a part of the app did
   not load, and each card has a *بارگذاری مجدد* button.
-- **Delete a folder**: a second click inside the sheet confirms it; the browser
-  dialog is gone.
+- **Delete a folder**: the bin in the sheet no longer opens a browser dialog.
+  It hands the folder to the app's own delete card, which asks first.
 - **Texts**: *کار انجام شد* and *کار حذف شد* replace the mixed «تسک» wording.
+- **Boxes header**: at a narrow width the page title no longer gets cut to
+  «باک…», and the last toolbar button no longer slips past the edge.
 
 ### Removed
 - The unused 1,100-line `ProfileView` screen. Only its two types were in use;

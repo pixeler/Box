@@ -1,11 +1,27 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { toast, type ToastKind, type ToastMessage } from '@/lib/toast';
+import { desktop } from '@/lib/desktop';
 import { RiCheckLine, RiErrorWarningLine, RiInformationLine } from '@remixicon/react';
 
-const ICONS: Record<ToastKind, { Icon: React.ElementType; className: string }> = {
-  success: { Icon: RiCheckLine, className: 'bg-emerald-500/20 text-emerald-400' },
-  error: { Icon: RiErrorWarningLine, className: 'bg-rose-500/20 text-rose-400' },
-  info: { Icon: RiInformationLine, className: 'bg-sky-500/20 text-sky-400' },
+const ICONS: Record<
+  ToastKind,
+  { Icon: React.ElementType; className: string; border: string }
+> = {
+  success: {
+    Icon: RiCheckLine,
+    className: 'bg-emerald-500/20 text-emerald-400',
+    border: 'border-border',
+  },
+  error: {
+    Icon: RiErrorWarningLine,
+    className: 'bg-rose-500/20 text-rose-400',
+    border: 'border-rose-500/45',
+  },
+  info: {
+    Icon: RiInformationLine,
+    className: 'bg-sky-500/20 text-sky-400',
+    border: 'border-sky-500/40',
+  },
 };
 
 export const ToastContainer: React.FC = () => {
@@ -41,20 +57,23 @@ export const ToastContainer: React.FC = () => {
     };
   }, []);
 
-  const { Icon, className: iconClassName } = ICONS[current.kind];
+  const { Icon, className: iconClassName, border: borderClassName } = ICONS[current.kind];
 
   // The live region stays in the page so a screen reader announces new text.
+  // The desktop build has a window title bar, so the toast sits below it.
   return (
     <div
       aria-live={current.kind === 'error' ? 'assertive' : 'polite'}
-      className="pointer-events-none fixed inset-x-0 top-4 z-[950] flex justify-center px-4 select-none"
+      className={`pointer-events-none fixed inset-x-0 z-[950] flex justify-center px-4 select-none ${
+        desktop ? 'top-12' : 'top-4'
+      }`}
     >
       {mounted && (
         <div
           data-state={state}
           data-kind={current.kind}
           role={current.kind === 'error' ? 'alert' : 'status'}
-          className="app-toast pointer-events-auto flex items-center gap-2 rounded-full border border-border bg-popover/95 px-3.5 py-1.5 text-[12px] font-medium text-popover-foreground shadow-xl backdrop-blur-md"
+          className={`app-toast pointer-events-auto flex items-center gap-2 rounded-full border ${borderClassName} bg-popover/95 px-3.5 py-1.5 text-[12px] font-medium text-popover-foreground shadow-xl backdrop-blur-md`}
         >
           <span
             className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full ${iconClassName}`}
