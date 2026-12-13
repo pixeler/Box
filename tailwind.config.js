@@ -11,11 +11,12 @@ export default {
       // `size-4.5` for the icon scale next to 4 and 5, so it needs a value.
       spacing: { '4.5': '1.125rem' },
       fontFamily: {
-        sans: ["Dana", "system-ui", "sans-serif"],
+        // Set from the appearance settings; body and `font-sans` follow it.
+        sans: ["var(--font-body)"],
         dana: ["Dana", "system-ui", "sans-serif"],
         darvish: ["Darvish", "Dana", "system-ui", "sans-serif"],
         digikala: ["Dana", "system-ui", "sans-serif"],
-        estedad: ["Dana", "system-ui", "sans-serif"],
+        estedad: ["Estedad", "Dana", "system-ui", "sans-serif"],
       },
       colors: {
         border: "hsl(var(--border))",
