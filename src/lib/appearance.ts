@@ -4,13 +4,15 @@ import { updateKeyboardTheme, updateStatusBarTheme } from './capacitor';
 export type SurfaceMode = 'dark-sidebar' | 'light-sidebar' | 'dark' | 'light';
 export type DepthLevel = 'off' | 'low' | 'medium' | 'high';
 export type TextScale = 'sm' | 'md' | 'lg';
-export type FontChoice = 'estedad' | 'dana' | 'darvish';
+export type FontChoice = 'estedad' | 'dana';
 
 export interface AppearanceSettings {
   surface: SurfaceMode;
   depth: DepthLevel;
   textScale: TextScale;
   font: FontChoice;
+  /** Darvish is only for titles; the body text keeps the chosen app font. */
+  darvishTitles: boolean;
 }
 
 export type SidebarNavId =
@@ -63,6 +65,7 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
   depth: 'medium',
   textScale: 'md',
   font: 'estedad',
+  darvishTitles: true,
 };
 
 export const DEFAULT_SIDEBAR_CONFIG: SidebarConfig = {
@@ -135,10 +138,8 @@ export function getStoredAppearance(): AppearanceSettings {
         parsed.textScale === 'sm' || parsed.textScale === 'md' || parsed.textScale === 'lg'
           ? parsed.textScale
           : DEFAULT_APPEARANCE.textScale,
-      font:
-        parsed.font === 'estedad' || parsed.font === 'dana' || parsed.font === 'darvish'
-          ? parsed.font
-          : DEFAULT_APPEARANCE.font,
+      font: parsed.font === 'dana' ? 'dana' : DEFAULT_APPEARANCE.font,
+      darvishTitles: typeof parsed.darvishTitles === 'boolean' ? parsed.darvishTitles : true,
     };
   } catch {
     return DEFAULT_APPEARANCE;
@@ -153,6 +154,7 @@ export function applyAppearance(settings: AppearanceSettings): void {
   root.setAttribute('data-depth', settings.depth);
   root.setAttribute('data-text-scale', settings.textScale);
   root.setAttribute('data-font', settings.font);
+  root.setAttribute('data-darvish-titles', settings.darvishTitles ? 'on' : 'off');
 
   // Main surface dark vs light drives Tailwind's `.dark` class
   const isMainDark = settings.surface === 'dark' || settings.surface === 'light-sidebar';
