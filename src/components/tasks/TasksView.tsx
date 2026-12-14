@@ -520,7 +520,7 @@ export const TasksView: React.FC<TasksViewProps> = ({
       >
         <MobileScrollArea
           className="min-h-0 flex-1"
-          contentClassName="mx-auto flex min-h-full w-full max-w-[780px] flex-col pb-10"
+          contentClassName="mx-auto flex min-h-full w-full max-w-[780px] flex-col pb-20"
         >
           <header className="flex items-start justify-between gap-2 px-4 pt-5 sm:px-5">
             <div className="min-w-0">

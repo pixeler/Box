@@ -17,6 +17,12 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - **Texts**: *کار انجام شد* and *کار حذف شد* replace the mixed «تسک» wording.
 - **Boxes header**: at a narrow width the page title no longer gets cut to
   «باک…», and the last toolbar button no longer slips past the edge.
+- **Keyboard**: Escape closes the task editor and the welcome screens, like the
+  other overlays. A picker that is open gets the key first.
+- **Task editor**: the button that opens the full calendar uses a calendar icon
+  in place of «⋯».
+- **Today**: the last task no longer sits under the assistant bubble at the
+  bottom of the screen.
 
 ### Removed
 - The unused 1,100-line `ProfileView` screen. Only its two types were in use;

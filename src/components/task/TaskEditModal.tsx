@@ -31,6 +31,7 @@ import { playTaskDoneSound } from '@/lib/sound';
 import {
   RiCloseLine,
   RiMoreLine,
+  RiCalendarEventLine,
   RiCheckLine,
   RiCalendarLine,
   RiSunLine,
@@ -319,6 +320,31 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
     onClose,
     onSaved,
   ]);
+
+  // Escape closes the editor, like the other overlays in the app. An open
+  // picker or menu gets the key first: it closes itself and the editor stays.
+  const pickerLayerOpen =
+    moreMenuOpen ||
+    datePickerOpen ||
+    tagPickerOpen ||
+    boxPickerOpen ||
+    priorityPickerOpen ||
+    reminderPickerOpen ||
+    timeOfDayPickerOpen ||
+    notePickerOpen ||
+    recurringDeleteOpen ||
+    deleteConfirmOpen;
+
+  useEffect(() => {
+    if (!isOpen || pickerLayerOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      handleClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
 
   // Auto-save helper
   const performSave = useCallback(
@@ -1418,7 +1444,7 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
               onClick={openDatePicker}
               className="flex flex-col items-center justify-center gap-0.5 rounded-md px-0.5 py-1.5 text-[9.5px] font-medium text-muted-foreground transition-colors hover:text-foreground cursor-pointer"
             >
-              <RiMoreLine className="size-4" />
+              <RiCalendarEventLine className="size-4" />
               <span className="truncate leading-tight">تقویم</span>
             </button>
           </div>

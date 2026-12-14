@@ -54,7 +54,7 @@ const SHORTCUTS: Array<{ key: string; body: string }> = [
 ];
 
 /**
- * Five short screens over the app for a first-time visitor: what Box does, how
+ * Six short screens over the app for a first-time visitor: what Box does, how
  * many tasks a good day holds, how it should look, a couple of real tasks to
  * start with, and the shortcuts worth memorizing.
  */
@@ -81,6 +81,17 @@ export const OnboardingDialog: React.FC<OnboardingDialogProps> = ({
       setSaving(false);
     }
   }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
 
   if (!open) return null;
 
