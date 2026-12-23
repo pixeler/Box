@@ -96,7 +96,7 @@ export const JournalButton: React.FC<JournalButtonProps> = ({
       }
     } catch (err) {
       console.error('Failed to open or create journal note:', err);
-      toast.show('باز کردن روزنوشت انجام نشد');
+      toast.error('باز کردن روزنوشت انجام نشد');
     } finally {
       setBusy(false);
     }
@@ -147,13 +147,13 @@ export const JournalButton: React.FC<JournalButtonProps> = ({
       }
     } catch (err) {
       console.error('Failed to open journal template editor:', err);
-      toast.show('باز کردن تمپلیت انجام نشد');
+      toast.error('باز کردن تمپلیت انجام نشد');
     }
   };
 
   const handleOpenArchive = () => {
     if (!journalRootId) {
-      toast.show('هنوز روزنوشتی ثبت نشده است');
+      toast.info('هنوز روزنوشتی ثبت نشده است');
       return;
     }
     navigate({ tab: 'notebook', folderId: journalRootId, noteId: null, section: null });

@@ -160,7 +160,7 @@ export const printNoteAsPdf = async (note: Note) => {
     if (result.saved) {
       toast.show('PDF ذخیره شد');
     } else if (!result.canceled) {
-      toast.show('ذخیرهٔ PDF انجام نشد');
+      toast.error('ذخیرهٔ PDF انجام نشد');
     }
     return;
   }

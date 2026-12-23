@@ -1,5 +1,5 @@
 import React from 'react';
-import type { ProfileViewProps } from '@/components/profile/ProfileView';
+import type { ProfileViewProps } from '@/components/profile/settingsTypes';
 import { SettingsView } from './SettingsView';
 import {
   Dialog,

@@ -508,7 +508,7 @@ export const AssistantDock: React.FC<AssistantDockProps> = ({
       await navigator.clipboard.writeText(text);
       toast.show('کپی شد');
     } catch {
-      toast.show('کپی نشد؛ دستی انتخاب کن');
+      toast.error('کپی نشد؛ دستی انتخاب کن');
     }
   };
 

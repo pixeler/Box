@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Note, Task } from '@/types/models';
 import type { ActiveTab } from '@/components/navigation/BottomDock';
-import type { SettingsSection } from '@/components/profile/ProfileView';
+import type { SettingsSection } from '@/components/profile/settingsTypes';
 import { useAuth } from '@/lib/auth';
 import { syncManager, type SyncState } from '@/lib/sync';
 import { noteRepo, taskRepo } from '@/repositories';
@@ -406,7 +406,7 @@ const RecentRow: React.FC<{
       clearPreview(true);
     } catch (error) {
       console.error('Failed to toggle pin:', error);
-      toast.show('تغییر وضعیت سنجاق انجام نشد');
+      toast.error('تغییر وضعیت سنجاق انجام نشد');
     }
   };
 
@@ -420,7 +420,7 @@ const RecentRow: React.FC<{
       clearPreview(true);
     } catch (error) {
       console.error('Failed to toggle task:', error);
-      toast.show('تغییر وضعیت کار انجام نشد');
+      toast.error('تغییر وضعیت کار انجام نشد');
     }
   };
 
@@ -429,7 +429,7 @@ const RecentRow: React.FC<{
       await navigator.clipboard.writeText(title);
       toast.show('عنوان کپی شد');
     } catch {
-      toast.show('کپی عنوان انجام نشد');
+      toast.error('کپی عنوان انجام نشد');
     }
   };
 
@@ -442,7 +442,7 @@ const RecentRow: React.FC<{
       clearPreview(true);
     } catch (error) {
       console.error('Failed to duplicate the item:', error);
-      toast.show('تکثیر انجام نشد');
+      toast.error('تکثیر انجام نشد');
     }
   };
 
@@ -455,7 +455,7 @@ const RecentRow: React.FC<{
       clearPreview(true);
     } catch (error) {
       console.error('Failed to delete the item:', error);
-      toast.show('حذف انجام نشد');
+      toast.error('حذف انجام نشد');
     }
   };
 
@@ -730,7 +730,7 @@ const AccountMenu: React.FC<{
 
   const handleLogout = async () => {
     const { error } = await signOut();
-    if (error) toast.show('خروج از حساب انجام نشد');
+    if (error) toast.error('خروج از حساب انجام نشد');
     else toast.show('از حساب خارج شدی');
   };
 

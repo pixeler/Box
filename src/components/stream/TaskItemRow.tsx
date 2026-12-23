@@ -168,7 +168,7 @@ export const TaskItemRow: React.FC<TaskItemRowProps> = React.memo(({
       await taskRepo.toggleDone(task.id, currentDateKey || todayKey);
       setIsCompleting(false);
       onStatusChanged();
-      toast.show('تسک دان شد');
+      toast.show('کار انجام شد');
     } else {
       await taskRepo.toggleDone(task.id, currentDateKey || todayKey);
       onStatusChanged();
@@ -191,19 +191,19 @@ export const TaskItemRow: React.FC<TaskItemRowProps> = React.memo(({
   const handleConfirmNormalDelete = async () => {
     await taskRepo.softDelete(task.id);
     onStatusChanged();
-    toast.show('تسک حذف شد');
+    toast.show('کار حذف شد');
   };
 
   const handleDeleteSingleOccurrence = async () => {
     await taskRepo.skipDate(task.id, currentDateKey || todayKey);
     onStatusChanged();
-    toast.show('تسک برای امروز حذف شد');
+    toast.show('کار برای امروز حذف شد');
   };
 
   const handleDeleteAllOccurrences = async () => {
     await taskRepo.softDelete(task.id);
     onStatusChanged();
-    toast.show('تسک تکرارشونده حذف شد');
+    toast.show('کار تکرارشونده حذف شد');
   };
 
   const handleDuplicate = async () => {

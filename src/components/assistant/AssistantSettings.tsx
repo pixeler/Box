@@ -81,7 +81,7 @@ export const AssistantSettings: React.FC<AssistantSettingsProps> = ({ onSaved, s
 
   const handleSave = () => {
     if (!ready) {
-      toast.show('کلید API، نام مدل و آدرس پایه را کامل کن');
+      toast.error('کلید API، نام مدل و آدرس پایه را کامل کن');
       return;
     }
     saveAiConfig(config);
@@ -118,7 +118,7 @@ export const AssistantSettings: React.FC<AssistantSettingsProps> = ({ onSaved, s
       window.setTimeout(() => setCopied(null), 1600);
       toast.show('کپی شد');
     } catch {
-      toast.show('کپی نشد؛ دستی انتخاب کن');
+      toast.error('کپی نشد؛ دستی انتخاب کن');
     }
   };
 

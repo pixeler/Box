@@ -97,7 +97,7 @@ export const ProjectHeader: React.FC<ProjectHeaderProps> = ({
       await onChanged();
     } catch (error) {
       console.error('Failed to update the project:', error);
-      toast.show('ذخیرهٔ تغییر انجام نشد');
+      toast.error('ذخیرهٔ تغییر انجام نشد');
     }
   };
 

@@ -235,7 +235,7 @@ export const NotebookView: React.FC = () => {
       await loadData();
     } catch (err) {
       console.error('Failed to create folder:', err);
-      toast.show('ساخت پوشه انجام نشد');
+      toast.error('ساخت پوشه انجام نشد');
     } finally {
       setInlineFolderBusy(false);
     }
@@ -592,7 +592,7 @@ export const NotebookView: React.FC = () => {
         await loadData();
       } catch (err) {
         console.error('Failed to move folder:', err);
-        toast.show('جابه‌جایی پوشه انجام نشد');
+        toast.error('جابه‌جایی پوشه انجام نشد');
       }
       return;
     }
@@ -683,7 +683,7 @@ export const NotebookView: React.FC = () => {
       openTemplateEditor(draft);
     } catch (err) {
       console.error('Failed to create a template:', err);
-      toast.show('ساخت تمپلیت انجام نشد');
+      toast.error('ساخت تمپلیت انجام نشد');
     }
   };
 
@@ -694,7 +694,7 @@ export const NotebookView: React.FC = () => {
       toast.show('یک نسخهٔ کپی ساخته شد');
     } catch (err) {
       console.error('Failed to duplicate a template:', err);
-      toast.show('تکثیر تمپلیت انجام نشد');
+      toast.error('تکثیر تمپلیت انجام نشد');
     }
   };
 
@@ -705,7 +705,7 @@ export const NotebookView: React.FC = () => {
       toast.show('تمپلیت حذف شد');
     } catch (err) {
       console.error('Failed to delete a template:', err);
-      toast.show('حذف تمپلیت انجام نشد');
+      toast.error('حذف تمپلیت انجام نشد');
     }
   };
 
@@ -716,7 +716,7 @@ export const NotebookView: React.FC = () => {
       toast.show(usage ? 'محل استفادهٔ تمپلیت ذخیره شد' : 'پیش‌فرض تمپلیت برداشته شد');
     } catch (err) {
       console.error('Failed to set the template usage:', err);
-      toast.show('ذخیرهٔ محل استفاده انجام نشد');
+      toast.error('ذخیرهٔ محل استفاده انجام نشد');
     }
   };
 
@@ -755,7 +755,7 @@ export const NotebookView: React.FC = () => {
       loadData();
     } catch (err) {
       console.error('Failed to delete folder:', err);
-      toast.show('خطا در حذف پوشه');
+      toast.error('خطا در حذف پوشه');
     }
   };
 
@@ -1057,7 +1057,9 @@ export const NotebookView: React.FC = () => {
       {!isInsideBox && (
       <div className="w-full shrink-0 px-5 pt-8 sm:px-6 sm:pt-10">
         <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex min-w-0 items-center gap-2 sm:flex-1">
+          {/* The title keeps a floor width, so a narrow window wraps the toolbar
+              instead of cutting a short page name down to «باک…». */}
+          <div className="flex min-w-0 items-center gap-2 sm:min-w-[8rem] sm:flex-1">
             {!isBoxesView ? (
               <h1 className="truncate font-darvish text-[22px] font-semibold leading-8 tracking-normal text-foreground sm:text-[24px]">
                 یادداشت‌ها
@@ -1071,7 +1073,9 @@ export const NotebookView: React.FC = () => {
             )}
           </div>
 
-          <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+          {/* It may shrink, so a narrow column wraps the buttons onto a second
+              line instead of pushing the last one off the edge. */}
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
             {isBoxesView && currentFolderId !== 'all_notes' && (
               <Tooltip content={currentBox ? 'ساخت زیرباکس' : 'ساخت باکس'} side="bottom">
                 <button

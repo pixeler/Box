@@ -199,7 +199,7 @@ export const TagsView: React.FC = () => {
     const clean = nameDraft.trim().replace(/^#/, '').trim();
     if (!clean) {
       setNameDraft(activeTag.name);
-      toast.show('نام برچسب را بنویس');
+      toast.error('نام برچسب را بنویس');
       return;
     }
     if (clean === activeTag.name) {
@@ -213,7 +213,7 @@ export const TagsView: React.FC = () => {
     } catch (error) {
       console.error('Failed to rename the tag:', error);
       setNameDraft(activeTag.name);
-      toast.show('این نام قبلاً استفاده شده یا ذخیره نشد');
+      toast.error('این نام قبلاً استفاده شده یا ذخیره نشد');
     }
   };
 
@@ -228,7 +228,7 @@ export const TagsView: React.FC = () => {
     } catch (error) {
       console.error('Failed to save the tag description:', error);
       setDescriptionDraft(activeTag.description || '');
-      toast.show('ذخیرهٔ توضیحات انجام نشد');
+      toast.error('ذخیرهٔ توضیحات انجام نشد');
     }
   };
 
@@ -346,7 +346,7 @@ export const TagsView: React.FC = () => {
       openTagPage(saved.id);
     } catch (error) {
       console.error('Failed to create the tag:', error);
-      toast.show(
+      toast.error(
         error instanceof Error && error.message === 'duplicate-tag'
           ? 'برچسبی با همین نام هست'
           : 'ساختن برچسب انجام نشد'

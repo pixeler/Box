@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { Task } from '@/types/models';
 import type { ActiveTab } from '@/components/navigation/BottomDock';
-import type { SettingsSection } from '@/components/profile/ProfileView';
+import type { SettingsSection } from '@/components/profile/settingsTypes';
 import { useMediaQuery } from '@/lib/device';
 import { cn } from '@/lib/utils';
 import { Sidebar } from './Sidebar';
