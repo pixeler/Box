@@ -148,6 +148,9 @@ export const BoxWorkspaceView: React.FC<BoxWorkspaceViewProps> = ({
     return () => window.removeEventListener('box:data-changed', refresh);
   }, [box.id]);
 
+  const [editingViewId, setEditingViewId] = useState<string | null>(null);
+  const [draftViewTitle, setDraftViewTitle] = useState('');
+
   const activeView = useMemo(
     () => views.find((v) => v.id === activeViewId) ?? views[0],
     [views, activeViewId]
@@ -212,12 +215,18 @@ export const BoxWorkspaceView: React.FC<BoxWorkspaceViewProps> = ({
     patchActiveView({ filter: { ...current, ...patch } });
   };
 
-  const handleAddViewTab = () => {
+  const handleAddViewTab = (layout: BoxViewLayout) => {
     const id = `view-${Date.now()}`;
+    const layoutLabel = LAYOUT_OPTIONS.find((item) => item.id === layout)?.label ?? 'کارت‌ها';
+    const baseTitle = `نمای ${layoutLabel}`;
+    const existingCount = views.filter(
+      (v) => v.title === baseTitle || v.title.startsWith(`${baseTitle} `)
+    ).length;
+    const title = existingCount === 0 ? baseTitle : `${baseTitle} ${toPersianDigits(existingCount + 1)}`;
     const newTab: BoxViewConfig = {
       id,
-      title: `ویو ${toPersianDigits(views.length + 1)}`,
-      layout: 'cards',
+      title,
+      layout,
       filter: {
         scope: 'assigned',
         includeSubBoxes: true,
@@ -228,6 +237,21 @@ export const BoxWorkspaceView: React.FC<BoxWorkspaceViewProps> = ({
       sortDir: 'desc',
     };
     void persistViews([...views, newTab], id);
+  };
+
+  const startRenameView = (view: BoxViewConfig) => {
+    setEditingViewId(view.id);
+    setDraftViewTitle(view.title);
+  };
+
+  const commitRenameView = () => {
+    if (!editingViewId) return;
+    const trimmed = draftViewTitle.trim();
+    if (trimmed) {
+      const next = views.map((v) => (v.id === editingViewId ? { ...v, title: trimmed } : v));
+      void persistViews(next);
+    }
+    setEditingViewId(null);
   };
 
   const handleDeleteViewTab = (id: string) => {
@@ -820,25 +844,48 @@ export const BoxWorkspaceView: React.FC<BoxWorkspaceViewProps> = ({
             const active = v.id === activeView.id;
             return (
               <div key={v.id} className="group/tab relative flex items-center">
-                <button
-                  type="button"
-                  onClick={() => setActiveViewId(v.id)}
-                  aria-selected={active}
-                  role="tab"
-                  className={cn(
-                    'rounded-lg px-2.5 py-1 text-[12px] font-semibold transition-colors cursor-pointer',
-                    active
-                      ? 'bg-secondary/80 text-foreground'
-                      : 'text-muted-foreground hover:bg-secondary/40 hover:text-foreground'
-                  )}
-                >
-                  {v.title}
-                </button>
-                {views.length > 1 && active && (
+                {editingViewId === v.id ? (
+                  <input
+                    autoFocus
+                    value={draftViewTitle}
+                    onChange={(e) => setDraftViewTitle(e.target.value)}
+                    onFocus={(e) => e.currentTarget.select()}
+                    onBlur={commitRenameView}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        commitRenameView();
+                      } else if (e.key === 'Escape') {
+                        e.preventDefault();
+                        setEditingViewId(null);
+                      }
+                    }}
+                    className="h-7 w-28 rounded-lg border border-border bg-background px-2 text-[12px] font-semibold text-foreground outline-none"
+                    dir="rtl"
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setActiveViewId(v.id)}
+                    onDoubleClick={() => startRenameView(v)}
+                    aria-selected={active}
+                    role="tab"
+                    title="برای تغییر نام دابل‌کلیک کن"
+                    className={cn(
+                      'rounded-lg px-2.5 py-1 text-[12px] font-semibold transition-colors cursor-pointer',
+                      active
+                        ? 'bg-secondary/80 text-foreground'
+                        : 'text-muted-foreground hover:bg-secondary/40 hover:text-foreground'
+                    )}
+                  >
+                    {v.title}
+                  </button>
+                )}
+                {views.length > 1 && active && editingViewId !== v.id && (
                   <button
                     type="button"
                     onClick={() => handleDeleteViewTab(v.id)}
-                    title="حذف این تب"
+                    title="حذف این نما"
                     className="-ms-1 flex size-5 items-center justify-center rounded text-muted-foreground/60 hover:text-destructive cursor-pointer"
                   >
                     ×
@@ -847,14 +894,32 @@ export const BoxWorkspaceView: React.FC<BoxWorkspaceViewProps> = ({
               </div>
             );
           })}
-          <button
-            type="button"
-            onClick={handleAddViewTab}
-            title="افزودن تب ویو"
-            className="flex size-7 items-center justify-center rounded-lg text-muted-foreground/70 hover:bg-secondary/50 hover:text-foreground cursor-pointer"
-          >
-            <RiAddLine className="size-3.5" />
-          </button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                title="افزودن نما"
+                className="flex size-7 items-center justify-center rounded-lg text-muted-foreground/70 hover:bg-secondary/50 hover:text-foreground cursor-pointer"
+              >
+                <RiAddLine className="size-3.5" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="w-44">
+              {LAYOUT_OPTIONS.map((opt) => {
+                const Icon = opt.icon;
+                return (
+                  <DropdownMenuItem
+                    key={opt.id}
+                    onSelect={() => handleAddViewTab(opt.id)}
+                    className="gap-2 text-[12px]"
+                  >
+                    <Icon className="size-3.5 text-muted-foreground" />
+                    <span>نمای {opt.label}</span>
+                  </DropdownMenuItem>
+                );
+              })}
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
 
         {/* Active View Content */}

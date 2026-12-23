@@ -17,6 +17,14 @@ import { tagRepo } from '@/repositories';
 import { getTagColor, TAG_COLOR_PRESETS } from '@/components/tags/tagTheme';
 import { DATA_CHANGED_EVENT } from '@/lib/ai/refresh';
 import { RiAddLine, RiBookmarkLine, RiHashtag, RiLayoutGridLine, RiTaskLine } from '@remixicon/react';
+import { ClipboardPaste, Copy, CopyPlus, FileText, Scissors, CheckSquare, Trash2 } from 'lucide-react';
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from '@/components/ui/context-menu';
 
 // Import required BlockNote styles
 import '@blocknote/mantine/style.css';
@@ -806,6 +814,88 @@ export const BlockNoteEditor: React.FC<BlockNoteEditorProps> = ({
     });
   };
 
+  const [hasSelection, setHasSelection] = useState(false);
+
+  const captureSelection = () => {
+    const tiptap = editor._tiptapEditor;
+    const empty = tiptap ? tiptap.state.selection.empty : !editor.getSelectedText();
+    setHasSelection(!empty);
+  };
+
+  const handleCopy = async () => {
+    const selected = editor.getSelectedText();
+    editor.focus();
+    const ok = typeof document.execCommand === 'function' && document.execCommand('copy');
+    if (!ok && selected) {
+      await navigator.clipboard.writeText(selected).catch(() => undefined);
+    }
+  };
+
+  const handleCut = async () => {
+    if (!editable) return;
+    const selected = editor.getSelectedText();
+    editor.focus();
+    const ok = typeof document.execCommand === 'function' && document.execCommand('cut');
+    if (!ok && selected) {
+      await navigator.clipboard.writeText(selected).catch(() => undefined);
+      editor._tiptapEditor?.commands.deleteSelection();
+    }
+  };
+
+  const handlePaste = async (plain = false) => {
+    if (!editable) return;
+    editor.focus();
+    try {
+      if (!plain && navigator.clipboard.read) {
+        const items = await navigator.clipboard.read();
+        for (const item of items) {
+          if (item.types.includes('text/html')) {
+            const html = await (await item.getType('text/html')).text();
+            if (html) {
+              editor.pasteHTML(html);
+              return;
+            }
+          }
+        }
+      }
+      const text = await navigator.clipboard.readText();
+      if (text) {
+        if (plain) {
+          editor._tiptapEditor?.view.pasteText(text);
+        } else {
+          editor.pasteText(text);
+        }
+      }
+    } catch {
+      document.execCommand?.('paste');
+    }
+  };
+
+  const handleSelectAll = () => {
+    editor.focus();
+    editor._tiptapEditor?.commands.selectAll();
+  };
+
+  const handleDuplicateBlock = () => {
+    if (!editable) return;
+    editor.focus();
+    const pos = editor.getTextCursorPosition();
+    if (!pos?.block) return;
+    editor.insertBlocks(
+      [{ type: pos.block.type as never, props: pos.block.props as never, content: pos.block.content as never }],
+      pos.block,
+      'after'
+    );
+  };
+
+  const handleDeleteBlock = () => {
+    if (!editable) return;
+    editor.focus();
+    const pos = editor.getTextCursorPosition();
+    if (!pos?.block) return;
+    editor.removeBlocks([pos.block]);
+  };
+
   return (
     <div
       dir="rtl"
@@ -813,35 +903,90 @@ export const BlockNoteEditor: React.FC<BlockNoteEditorProps> = ({
       style={{ minHeight }}
     >
       <style>{TAG_COLOR_CSS}</style>
-      <BlockNoteView
-        editor={editor}
-        theme={isDark ? 'dark' : 'light'}
-        slashMenu={false}
-        formattingToolbar={false}
-        className="w-full text-right"
-      >
-        <SuggestionMenuController
-          triggerCharacter="/"
-          getItems={getSlashItems}
-          suggestionMenuComponent={SlashMenu}
-        />
-        <SuggestionMenuController
-          triggerCharacter="#"
-          getItems={getTagItems}
-          suggestionMenuComponent={TagSuggestionMenu}
-          onItemClick={insertTagMention}
-        />
-        <FormattingToolbarController
-          formattingToolbar={() => (
-            <FormattingToolbar>
-              {getFormattingToolbarItems().filter((item) => item.key !== 'colorStyleButton')}
-              <SelectionColorButton />
-              <AiTextMenu />
-            </FormattingToolbar>
+      <ContextMenu>
+        <ContextMenuTrigger asChild>
+          <div onContextMenu={captureSelection}>
+            <BlockNoteView
+              editor={editor}
+              theme={isDark ? 'dark' : 'light'}
+              slashMenu={false}
+              formattingToolbar={false}
+              className="w-full text-right"
+            >
+              <SuggestionMenuController
+                triggerCharacter="/"
+                getItems={getSlashItems}
+                suggestionMenuComponent={SlashMenu}
+              />
+              <SuggestionMenuController
+                triggerCharacter="#"
+                getItems={getTagItems}
+                suggestionMenuComponent={TagSuggestionMenu}
+                onItemClick={insertTagMention}
+              />
+              <FormattingToolbarController
+                formattingToolbar={() => (
+                  <FormattingToolbar>
+                    {getFormattingToolbarItems().filter((item) => item.key !== 'colorStyleButton')}
+                    <SelectionColorButton />
+                    <AiTextMenu />
+                  </FormattingToolbar>
+                )}
+              />
+              <BlockHoverHandles />
+            </BlockNoteView>
+          </div>
+        </ContextMenuTrigger>
+        <ContextMenuContent
+          className="w-52"
+          onCloseAutoFocus={(event) => event.preventDefault()}
+        >
+          {editable && (
+            <ContextMenuItem disabled={!hasSelection} onSelect={() => void handleCut()}>
+              <Scissors className="size-3.5 text-muted-foreground" />
+              <span>برش</span>
+              <span className="ms-auto text-[10.5px] text-muted-foreground" dir="ltr">Ctrl+X</span>
+            </ContextMenuItem>
           )}
-        />
-        <BlockHoverHandles />
-      </BlockNoteView>
+          <ContextMenuItem disabled={!hasSelection} onSelect={() => void handleCopy()}>
+            <Copy className="size-3.5 text-muted-foreground" />
+            <span>کپی</span>
+            <span className="ms-auto text-[10.5px] text-muted-foreground" dir="ltr">Ctrl+C</span>
+          </ContextMenuItem>
+          {editable && (
+            <>
+              <ContextMenuItem onSelect={() => void handlePaste(false)}>
+                <ClipboardPaste className="size-3.5 text-muted-foreground" />
+                <span>جایگذاری</span>
+                <span className="ms-auto text-[10.5px] text-muted-foreground" dir="ltr">Ctrl+V</span>
+              </ContextMenuItem>
+              <ContextMenuItem onSelect={() => void handlePaste(true)}>
+                <FileText className="size-3.5 text-muted-foreground" />
+                <span>جایگذاری بدون قالب‌بندی</span>
+              </ContextMenuItem>
+            </>
+          )}
+          <ContextMenuSeparator />
+          <ContextMenuItem onSelect={handleSelectAll}>
+            <CheckSquare className="size-3.5 text-muted-foreground" />
+            <span>انتخاب همه</span>
+            <span className="ms-auto text-[10.5px] text-muted-foreground" dir="ltr">Ctrl+A</span>
+          </ContextMenuItem>
+          {editable && (
+            <>
+              <ContextMenuSeparator />
+              <ContextMenuItem onSelect={handleDuplicateBlock}>
+                <CopyPlus className="size-3.5 text-muted-foreground" />
+                <span>تکرار این بلوک</span>
+              </ContextMenuItem>
+              <ContextMenuItem variant="destructive" onSelect={handleDeleteBlock}>
+                <Trash2 className="size-3.5" />
+                <span>حذف این بلوک</span>
+              </ContextMenuItem>
+            </>
+          )}
+        </ContextMenuContent>
+      </ContextMenu>
 
       {taskPickerAnchor && (
         <TaskPickerPanel

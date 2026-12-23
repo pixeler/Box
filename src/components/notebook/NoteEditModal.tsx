@@ -2402,7 +2402,7 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
               }
             }}
             placeholder="بدون عنوان"
-            className={`focus-quiet min-w-0 flex-1 resize-none overflow-y-auto break-words bg-transparent font-bold leading-[1.3] text-foreground outline-none transition placeholder:font-semibold placeholder:text-muted-foreground/35 max-h-[140px] [overflow-wrap:anywhere] ${
+            className={`focus-quiet min-w-0 flex-1 resize-none overflow-hidden break-words bg-transparent font-bold leading-[1.3] text-foreground outline-none transition placeholder:font-semibold placeholder:text-muted-foreground/35 [overflow-wrap:anywhere] ${
               isPeek ? 'text-[20px]' : 'text-[26px] sm:text-[30px]'
             }`}
             dir="rtl"
@@ -3000,7 +3000,7 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
                   }
                 }}
                 placeholder="بدون عنوان"
-                className={`focus-quiet w-full resize-none overflow-y-auto break-words bg-transparent text-[26px] font-bold leading-[1.25] text-foreground outline-none transition placeholder:font-semibold placeholder:text-muted-foreground/35 sm:text-[30px] max-h-[160px] [overflow-wrap:anywhere] ${
+                className={`focus-quiet w-full resize-none overflow-hidden break-words bg-transparent text-[26px] font-bold leading-[1.25] text-foreground outline-none transition placeholder:font-semibold placeholder:text-muted-foreground/35 sm:text-[30px] [overflow-wrap:anywhere] ${
                   noteIcon ? 'mt-1.5' : 'mt-2'
                 }`}
                 dir="rtl"
