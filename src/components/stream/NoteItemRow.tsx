@@ -8,7 +8,7 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from '@/components/ui/context-menu';
-import { NoteEditModal } from '@/components/notebook/LazyNoteEditModal';
+import { useNotebook } from '@/components/notebook/NotebookContext';
 import { DeleteConfirmSheet } from '@/components/common/DeleteConfirmSheet';
 import { stripMarkdownForPreview } from '@/lib/markdown';
 import { useIsMobile } from '@/lib/device';
@@ -46,7 +46,7 @@ export const NoteItemRow: React.FC<NoteItemRowProps> = React.memo(({
   isLast = false,
 }) => {
   const isMobile = useIsMobile();
-  const [editModalOpen, setEditModalOpen] = useState(false);
+  const { openNote } = useNotebook();
   const [contextMenuOpen, setContextMenuOpen] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const isPinned = !!note.pinned;
@@ -115,7 +115,7 @@ export const NoteItemRow: React.FC<NoteItemRowProps> = React.memo(({
                 e.stopPropagation();
               }
             }}
-            onClick={() => setEditModalOpen(true)}
+            onClick={() => openNote(note)}
             className={`group relative w-full ${
               !isLast ? 'task-dashed-border' : ''
             } ${
@@ -175,7 +175,7 @@ export const NoteItemRow: React.FC<NoteItemRowProps> = React.memo(({
             <ContextMenuItem
               onClick={() => {
                 setContextMenuOpen(false);
-                setEditModalOpen(true);
+                openNote(note);
               }}
               className="gap-2 cursor-pointer"
             >
@@ -230,16 +230,6 @@ export const NoteItemRow: React.FC<NoteItemRowProps> = React.memo(({
           </ContextMenuContent>
         )}
       </ContextMenu>
-
-      {/* Edit Modal */}
-      {editModalOpen && (
-        <NoteEditModal
-          note={note}
-          isOpen={editModalOpen}
-          onClose={() => setEditModalOpen(false)}
-          onSaved={onStatusChanged}
-        />
-      )}
 
       {/* Delete Confirm Sheet */}
       <DeleteConfirmSheet

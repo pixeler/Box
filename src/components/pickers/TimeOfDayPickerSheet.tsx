@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { getOverlayPortalTarget } from '@/lib/overlay';
+import { getOverlayPortalTarget } from '@/lib/overlayLayer';
 import { PickerPopover, type PickerAnchor } from './PickerPopover';
 import { HugeiconsIcon } from '@hugeicons/react';
 import {

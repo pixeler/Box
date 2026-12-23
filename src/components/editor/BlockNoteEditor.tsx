@@ -14,8 +14,10 @@ import { AiTextMenu } from './AiTextMenu';
 import { TaskPickerPanel, type TaskPickerAnchor } from './TaskPickerPanel';
 import type { Tag, Task } from '@/types/models';
 import { tagRepo } from '@/repositories';
-import { getTagColor, TAG_COLOR_PRESETS } from '@/components/tags/tagTheme';
+import { getTagColor } from '@/components/tags/tagTheme';
 import { DATA_CHANGED_EVENT } from '@/lib/ai/refresh';
+import { extractMagicInsights } from '@/lib/magicLines';
+import { toPersianDigits } from '@/lib/jalali';
 import { RiAddLine, RiBookmarkLine, RiHashtag, RiLayoutGridLine, RiTaskLine } from '@remixicon/react';
 import { ClipboardPaste, Copy, CopyPlus, FileText, Scissors, CheckSquare, Trash2 } from 'lucide-react';
 import {
@@ -42,6 +44,8 @@ interface BlockNoteEditorProps {
   autoFocus?: boolean;
   /** A #tag picked in the editor, so the note can attach it immediately. */
   onTagMention?: (tag: Tag) => void;
+  /** Filled with a synchronous flush, so closing a note never drops the last keystrokes. */
+  flushRef?: React.MutableRefObject<(() => void) | null>;
 }
 
 const schema = BlockNoteSchema.create({
@@ -60,12 +64,6 @@ const OVERDUE_TOKEN = '{{overdue_tasks}}';
 /** Left in a note body by older builds, which exported the card's loading text. */
 const TASK_LEAK = 'در حال بارگذاری تسک...';
 const TASK_TOKENS = new Set([TODAY_TOKEN, OVERDUE_TOKEN]);
-/** BlockNote stores custom text colours as data attributes; map them back to CSS. */
-const TAG_COLOR_CSS = TAG_COLOR_PRESETS.map(
-  (preset) =>
-    `.blocknote-editor-wrapper [data-style-type="textColor"][data-value="${preset.dot}"] { color: ${preset.dot}; }`
-).join('\n');
-
 interface TagSuggestionItem {
   id: string;
   name: string;
@@ -184,6 +182,7 @@ export const BlockNoteEditor: React.FC<BlockNoteEditorProps> = ({
   editable = true,
   autoFocus = false,
   onTagMention,
+  flushRef,
 }) => {
   const isLoadedRef = useRef(false);
   // Content from props is applied exactly once per mounted editor: the note
@@ -441,15 +440,25 @@ export const BlockNoteEditor: React.FC<BlockNoteEditorProps> = ({
     return () => window.removeEventListener(DATA_CHANGED_EVENT, refresh);
   }, [editor]);
 
-  // Track editor changes and export both markdown (for previews) and block JSON
+  // Track editor changes; serialization (markdown + JSON) is debounced so it
+  // never runs synchronously on every keystroke. flushRef lets the parent
+  // flush the last pending text before it closes the note.
   useEffect(() => {
     if (!editor) return;
+    let timer: number | null = null;
+    let pendingDoc: typeof editor.document | null = null;
 
-    const unsubscribe = editor.onChange((ed) => {
-      isLoadedRef.current = true;
+    const flush = () => {
+      if (timer !== null) {
+        window.clearTimeout(timer);
+        timer = null;
+      }
+      if (!pendingDoc) return;
+      const doc = pendingDoc;
+      pendingDoc = null;
 
       try {
-        onChangeJsonRef.current?.(JSON.stringify(ed.document));
+        onChangeJsonRef.current?.(JSON.stringify(doc));
       } catch (err) {
         console.error('Failed to serialize note blocks:', err);
       }
@@ -457,7 +466,7 @@ export const BlockNoteEditor: React.FC<BlockNoteEditorProps> = ({
       const notify = onChangeRef.current;
       if (!notify) return;
       try {
-        const markdown = ed.blocksToMarkdownLossy(ed.document);
+        const markdown = editor.blocksToMarkdownLossy(doc);
         if (markdown !== lastMarkdownRef.current) {
           lastMarkdownRef.current = markdown;
           notify(markdown);
@@ -465,12 +474,23 @@ export const BlockNoteEditor: React.FC<BlockNoteEditorProps> = ({
       } catch (err) {
         console.error('Failed to convert BlockNote blocks to markdown:', err);
       }
+    };
+
+    if (flushRef) flushRef.current = flush;
+
+    const unsubscribe = editor.onChange((ed) => {
+      isLoadedRef.current = true;
+      pendingDoc = ed.document;
+      if (timer !== null) window.clearTimeout(timer);
+      timer = window.setTimeout(flush, 300);
     });
 
     return () => {
       unsubscribe();
+      if (flushRef && flushRef.current === flush) flushRef.current = null;
+      if (timer !== null) window.clearTimeout(timer);
     };
-  }, [editor]);
+  }, [editor, flushRef]);
 
   // Update editable state
   useEffect(() => {
@@ -736,13 +756,13 @@ export const BlockNoteEditor: React.FC<BlockNoteEditorProps> = ({
 
     const extras: SlashItem[] = [];
 
-    const taskAliases = ['تسک', 'تسک‌ها', 'تسکها', 'task', 'tasks', 'todo', 'ارجاع'];
+    const taskAliases = ['کار', 'کارها', 'تسک', 'تسک‌ها', 'تسکها', 'task', 'tasks', 'todo', 'ارجاع'];
     if (taskAliases.some(matches)) {
       extras.push({
-        title: 'تسک',
-        subtext: 'انتخاب از لیست تسک‌ها',
+        title: 'کار',
+        subtext: 'انتخاب از لیست کارها',
         aliases: taskAliases,
-        group: 'تسک',
+        group: 'کار',
         kind: 'task',
         shortcut: '@',
         icon: <RiTaskLine className="size-4" />,
@@ -751,15 +771,15 @@ export const BlockNoteEditor: React.FC<BlockNoteEditorProps> = ({
     }
 
     // A whole list of today's (or overdue) tasks as one block.
-    const todayListAliases = ['لیست تسک', 'لیست', 'تسک‌های امروز', 'task list', 'today'];
-    const overdueListAliases = ['تسک عقب‌افتاده', 'عقب‌افتاده', 'overdue'];
+    const todayListAliases = ['لیست کار', 'لیست', 'کارهای امروز', 'لیست تسک', 'تسک‌های امروز', 'task list', 'today'];
+    const overdueListAliases = ['کار عقب‌افتاده', 'تسک عقب‌افتاده', 'عقب‌افتاده', 'overdue'];
 
     if (todayListAliases.some(matches)) {
       extras.push({
-        title: 'لیست تسک امروز',
-        subtext: 'کارهای امروز، با افزودن تسک',
+        title: 'لیست کار امروز',
+        subtext: 'کارهای امروز، با افزودن کار',
         aliases: todayListAliases,
-        group: 'تسک',
+        group: 'کار',
         kind: 'task',
         icon: <RiTaskLine className="size-4" />,
         onItemClick: () => insertTaskListBlock('today'),
@@ -767,10 +787,10 @@ export const BlockNoteEditor: React.FC<BlockNoteEditorProps> = ({
     }
     if (overdueListAliases.some(matches)) {
       extras.push({
-        title: 'لیست تسک‌های عقب‌افتاده',
+        title: 'لیست کارهای عقب‌افتاده',
         subtext: 'کارهایی که موعدشان گذشته',
         aliases: overdueListAliases,
-        group: 'تسک',
+        group: 'کار',
         kind: 'task',
         icon: <RiTaskLine className="size-4" />,
         onItemClick: () => insertTaskListBlock('overdue'),
@@ -783,7 +803,7 @@ export const BlockNoteEditor: React.FC<BlockNoteEditorProps> = ({
         title: 'ویو زنده باکس',
         subtext: 'درج زنده کارها و یادداشت‌های یک باکس (/view)',
         aliases: viewAliases,
-        group: 'تسک',
+        group: 'کار',
         kind: 'task',
         icon: <RiLayoutGridLine className="size-4" />,
         onItemClick: insertBoxViewBlock,
@@ -815,6 +835,11 @@ export const BlockNoteEditor: React.FC<BlockNoteEditorProps> = ({
   };
 
   const [hasSelection, setHasSelection] = useState(false);
+
+  const magicSummary = React.useMemo(
+    () => extractMagicInsights(initialContent || ''),
+    [initialContent]
+  );
 
   const captureSelection = () => {
     const tiptap = editor._tiptapEditor;
@@ -902,7 +927,29 @@ export const BlockNoteEditor: React.FC<BlockNoteEditorProps> = ({
       className={`blocknote-editor-wrapper text-right ${className}`}
       style={{ minHeight }}
     >
-      <style>{TAG_COLOR_CSS}</style>
+      {(magicSummary.insights.length > 0 || magicSummary.budgetTotal !== null) && (
+        <div
+          dir="rtl"
+          className="mb-2 flex flex-wrap items-center gap-1.5 rounded-xl border border-primary/20 bg-primary/[0.05] px-2.5 py-1.5 text-[11px]"
+        >
+          <span className="font-semibold text-primary">✨ محاسبات هوشمند:</span>
+          {magicSummary.budgetTotal !== null && (
+            <span className="rounded-md bg-card px-2 py-0.5 font-semibold tabular-nums text-foreground shadow-2xs">
+              جمع کل:{' '}
+              {toPersianDigits(magicSummary.budgetTotal.toLocaleString('en-US'))}
+            </span>
+          )}
+          {magicSummary.insights.map((ins) => (
+            <span
+              key={ins.id}
+              className="rounded-md bg-card px-2 py-0.5 tabular-nums text-foreground/90 shadow-2xs"
+            >
+              <span className="text-muted-foreground">{ins.label} = </span>
+              <span className="font-semibold text-primary">{ins.value}</span>
+            </span>
+          ))}
+        </div>
+      )}
       <ContextMenu>
         <ContextMenuTrigger asChild>
           <div onContextMenu={captureSelection}>

@@ -1,9 +1,9 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { createReactBlockSpec } from '@blocknote/react';
 import type { BlockNoteEditor } from '@blocknote/core';
 import type { Task } from '@/types/models';
-import { tagRepo, taskRepo } from '@/repositories';
-import { parseQuickTaskInput } from '@/lib/quickTaskParser';
+import { taskRepo } from '@/repositories';
+import { TaskComposer } from '@/components/tasks/TaskComposer';
 import { buildTaskGroups } from '@/lib/taskGroups';
 import { getTodayJalaliKey } from '@/lib/jalali';
 import { TaskItemRow } from '@/components/stream/TaskItemRow';
@@ -24,51 +24,7 @@ export interface TaskAddRowProps {
  */
 export const TaskAddRow: React.FC<TaskAddRowProps> = ({ dueDate, onCreated }) => {
   const [expanded, setExpanded] = useState(false);
-  const [title, setTitle] = useState('');
-  const [saving, setSaving] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
   const dateKey = dueDate || getTodayJalaliKey();
-
-  useEffect(() => {
-    if (!expanded) return;
-    const timer = window.setTimeout(() => inputRef.current?.focus(), 30);
-    return () => window.clearTimeout(timer);
-  }, [expanded]);
-
-  const submit = async () => {
-    const raw = title.trim();
-    if (!raw || saving) return;
-    setSaving(true);
-    try {
-      const parsed = parseQuickTaskInput(raw);
-      const tagIds: string[] = [];
-      for (const name of parsed.tagNames) {
-        try {
-          const tag = await tagRepo.getOrCreate(name, 'inline');
-          if (tag && !tagIds.includes(tag.id)) tagIds.push(tag.id);
-        } catch (err) {
-          console.error('Failed to add a tag from the note task row:', err);
-        }
-      }
-      const task = await taskRepo.create({
-        entry_id: null,
-        box_id: null,
-        title: parsed.cleanTitle.trim() || raw,
-        status: 'open',
-        due_date: parsed.dueDate ?? dateKey,
-        duration_minutes: parsed.durationMinutes,
-        priority: parsed.priority,
-        tag_ids: tagIds,
-      });
-      setTitle('');
-      onCreated(task.id);
-      inputRef.current?.focus({ preventScroll: true });
-    } catch (err) {
-      console.error('Failed to create a task from the note row:', err);
-    } finally {
-      setSaving(false);
-    }
-  };
 
   if (expanded) {
     return (
@@ -76,44 +32,28 @@ export const TaskAddRow: React.FC<TaskAddRowProps> = ({ dueDate, onCreated }) =>
         contentEditable={false}
         dir="rtl"
         className="my-0.5"
-        onKeyDownCapture={swallowTypingKeys}
+        onKeyDownCapture={(event) => {
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            setExpanded(false);
+            return;
+          }
+          swallowTypingKeys(event);
+        }}
         onMouseDownCapture={keepKeyboardInTheNote}
       >
-        <div className="flex w-full items-center gap-1.5 rounded-lg border border-border/60 bg-secondary/20 px-2 py-1">
-          <RiAddLine className="size-3.5 shrink-0 text-muted-foreground" />
-          <input
-            ref={inputRef}
-            value={title}
-            onChange={(event) => setTitle(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') {
-                event.preventDefault();
-                event.stopPropagation();
-                void submit();
-                return;
-              }
-              if (event.key === 'Escape') {
-                event.preventDefault();
-                event.stopPropagation();
-                setTitle('');
-                setExpanded(false);
-              }
-            }}
-            placeholder="کار جدید… (امروز، #برچسب، !)"
-            aria-label="عنوان تسک جدید"
-            className="min-w-0 flex-1 bg-transparent text-[12px] text-foreground outline-none placeholder:text-muted-foreground/60"
-          />
-          {title.trim() && (
-            <button
-              type="button"
-              tabIndex={-1}
-              onClick={() => void submit()}
-              className="shrink-0 rounded-md bg-foreground px-2 py-0.5 text-[10.5px] font-medium text-background transition-opacity hover:opacity-90 cursor-pointer"
-            >
-              ثبت
-            </button>
-          )}
-        </div>
+        <TaskComposer
+          variant="bar"
+          autoFocus
+          defaultDateKey={dateKey}
+          placeholder="کار جدید… (امروز، #برچسب، !)"
+          className="bg-secondary/20"
+          onCreated={(created) => {
+            setExpanded(false);
+            onCreated(created.id);
+          }}
+        />
       </div>
     );
   }
@@ -135,7 +75,7 @@ export const TaskAddRow: React.FC<TaskAddRowProps> = ({ dueDate, onCreated }) =>
         className="flex w-full items-center gap-1.5 rounded-lg border border-dashed border-border/60 bg-secondary/20 px-2 py-1.5 text-muted-foreground transition-colors hover:border-border hover:bg-secondary/35 hover:text-foreground cursor-pointer"
       >
         <RiAddLine className="size-3.5 shrink-0" />
-        <span className="text-[12px]">افزودن تسک</span>
+        <span className="text-[12px]">افزودن کار</span>
         <span className="mr-auto text-[10px] text-muted-foreground/60">
           امروز، #برچسب، !
         </span>
@@ -182,8 +122,8 @@ export const TaskAddBlock = createReactBlockSpec(
 );
 
 const TASK_LIST_TITLES: Record<string, string> = {
-  today: 'تسک‌های امروز',
-  overdue: 'تسک‌های عقب‌افتاده',
+  today: 'کارهای امروز',
+  overdue: 'کارهای عقب‌افتاده',
 };
 
 /** The template marker each scope is written back as, so templates stay reusable. */
@@ -255,11 +195,11 @@ const NoteTaskList: React.FC<{ scope: string }> = ({ scope }) => {
 
       {tasks === null ? (
         <p className="px-2 py-2 text-[11.5px] text-muted-foreground/45">
-          در حال بارگذاری تسک‌ها...
+          در حال بارگذاری کارها...
         </p>
       ) : tasks.length === 0 ? (
         <p className="px-2 py-2 text-[11.5px] text-muted-foreground/45">
-          {overdue ? 'تسک عقب‌افتاده‌ای نداری.' : 'برای امروز تسکی ثبت نشده.'}
+          {overdue ? 'کار عقب‌افتاده‌ای نداری.' : 'برای امروز کاری ثبت نشده.'}
         </p>
       ) : (
         <div className="flex w-full flex-col">

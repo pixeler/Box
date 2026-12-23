@@ -4,11 +4,9 @@ import {
   RiArrowRightSLine,
   RiCalendar2Line,
   RiCheckboxBlankLine,
-  RiCheckboxCircleLine,
   RiCloseLine,
-  RiEditBoxLine,
   RiFileCopyLine,
-  RiFileTextLine,
+  RiFileList2Line,
   RiInboxLine,
   RiLayoutLeftLine,
   RiSubtractLine,
@@ -17,12 +15,6 @@ import { PanelRight } from 'lucide-react';
 import { desktop } from '@/lib/desktop';
 import { shortcutAria, shortcutLabel } from '@/lib/platform';
 import { Tooltip } from '@/components/ui/tooltip';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
 
 export type UtilityPanelTab = 'inbox' | 'calendar';
@@ -34,20 +26,20 @@ interface TopUtilityBarProps {
   onForward: () => void;
   onToggleSidebar: () => void;
   sidebarCollapsed: boolean;
-  onOpenAdd: () => void;
-  onOpenNote: () => void;
-  utilityOpen: boolean;
-  utilityTab: UtilityPanelTab;
+  sidePanelOpen: boolean;
+  activeUtilityTab: UtilityPanelTab | null;
+  overviewVisible: boolean;
   onSelectUtilityTab: (tab: UtilityPanelTab) => void;
-  onToggleUtilityPanel: () => void;
+  onToggleOverview: () => void;
+  onToggleSidePanel: () => void;
 }
 
 /**
  * Fixed global top bar across tablet & desktop:
- * - Start (right in RTL): compact OS window controls (desktop) & sidebar toggle
- * - Main content bar: back/forward history and global navigation/breadcrumb slot
- * - End (left in RTL): quick create (task/note), all tasks, mini calendar,
- *   and secondary utility sidebar toggle.
+ * - Start (right in RTL): OS window controls (desktop) & sidebar toggle
+ * - Main content bar: back/forward history and global breadcrumb slot
+ * - End (left in RTL): All Tasks, Mini Calendar, Overview launcher toggle,
+ *   and Side Panel toggle.
  */
 export const TopUtilityBar: React.FC<TopUtilityBarProps> = ({
   canGoBack,
@@ -56,15 +48,14 @@ export const TopUtilityBar: React.FC<TopUtilityBarProps> = ({
   onForward,
   onToggleSidebar,
   sidebarCollapsed,
-  onOpenAdd,
-  onOpenNote,
-  utilityOpen,
-  utilityTab,
+  sidePanelOpen,
+  activeUtilityTab,
+  overviewVisible,
   onSelectUtilityTab,
-  onToggleUtilityPanel,
+  onToggleOverview,
+  onToggleSidePanel,
 }) => {
   const [isMaximized, setIsMaximized] = useState(false);
-  const [createMenuOpen, setCreateMenuOpen] = useState(false);
   const bridge = desktop;
 
   useEffect(() => {
@@ -81,15 +72,13 @@ export const TopUtilityBar: React.FC<TopUtilityBarProps> = ({
   }, [bridge]);
 
   const circleBtnClass =
-    'desktop-no-drag flex size-7 shrink-0 items-center justify-center rounded-full bg-secondary/70 text-muted-foreground outline-none transition-colors hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-35';
+    'desktop-no-drag flex size-7 shrink-0 items-center justify-center rounded-full bg-secondary/70 text-muted-foreground outline-none transition-colors hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-35 cursor-pointer';
 
-  const activeUtilityBtnClass =
-    'bg-foreground text-background hover:bg-foreground/90 hover:text-background';
+  const activeBtnClass =
+    'bg-foreground/12 text-foreground ring-1 ring-border/70 hover:bg-foreground/18';
 
   const windowControlClass =
     'desktop-no-drag flex h-10 w-9 items-center justify-center text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground focus-visible:outline-none cursor-pointer';
-
-  const isTabActive = (tab: UtilityPanelTab) => utilityOpen && utilityTab === tab;
 
   return (
     <header
@@ -205,48 +194,18 @@ export const TopUtilityBar: React.FC<TopUtilityBarProps> = ({
         />
       </div>
 
-      {/* End (left in RTL): quick add, all tasks, mini calendar, toggle utility sidebar */}
+      {/* End (left in RTL): All Tasks, Mini Calendar, Overview launcher, Side Panel toggle */}
       <div className="flex shrink-0 items-center gap-1.5">
-        <DropdownMenu open={createMenuOpen} onOpenChange={setCreateMenuOpen}>
-          <DropdownMenuTrigger asChild>
-            <Tooltip content="افزودن کار یا یادداشت" side="bottom" disabled={createMenuOpen}>
-              <button
-                type="button"
-                aria-label="افزودن کار یا یادداشت"
-                aria-expanded={createMenuOpen}
-                className={cn(
-                  circleBtnClass,
-                  createMenuOpen && 'bg-secondary text-foreground'
-                )}
-              >
-                <RiEditBoxLine className="size-3.5" />
-              </button>
-            </Tooltip>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent
-            align="end"
-            sideOffset={6}
-            className="w-44"
-            style={{ zIndex: 700 }}
-          >
-            <DropdownMenuItem onSelect={onOpenAdd}>
-              <RiCheckboxCircleLine className="size-4 shrink-0 text-muted-foreground" />
-              <span>کار جدید</span>
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={onOpenNote}>
-              <RiFileTextLine className="size-4 shrink-0 text-muted-foreground" />
-              <span>یادداشت جدید</span>
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-
         <Tooltip content="همه کارها" side="bottom">
           <button
             type="button"
             onClick={() => onSelectUtilityTab('inbox')}
             aria-label="همه کارها"
-            aria-pressed={isTabActive('inbox')}
-            className={cn(circleBtnClass, isTabActive('inbox') && activeUtilityBtnClass)}
+            aria-pressed={sidePanelOpen && activeUtilityTab === 'inbox'}
+            className={cn(
+              circleBtnClass,
+              sidePanelOpen && activeUtilityTab === 'inbox' && activeBtnClass
+            )}
           >
             <RiInboxLine className="size-3.5" />
           </button>
@@ -257,23 +216,41 @@ export const TopUtilityBar: React.FC<TopUtilityBarProps> = ({
             type="button"
             onClick={() => onSelectUtilityTab('calendar')}
             aria-label="تقویم کوچک"
-            aria-pressed={isTabActive('calendar')}
-            className={cn(circleBtnClass, isTabActive('calendar') && activeUtilityBtnClass)}
+            aria-pressed={sidePanelOpen && activeUtilityTab === 'calendar'}
+            className={cn(
+              circleBtnClass,
+              sidePanelOpen && activeUtilityTab === 'calendar' && activeBtnClass
+            )}
           >
             <RiCalendar2Line className="size-3.5" />
           </button>
         </Tooltip>
 
         <Tooltip
-          content={utilityOpen ? 'بستن پنل کناری' : 'باز کردن پنل کناری'}
+          content={!sidePanelOpen && overviewVisible ? 'مخفی کردن نمای کلی' : 'نمایش نمای کلی'}
           side="bottom"
         >
           <button
             type="button"
-            onClick={onToggleUtilityPanel}
-            aria-label={utilityOpen ? 'بستن پنل کناری' : 'باز کردن پنل کناری'}
-            aria-expanded={utilityOpen}
-            className={cn(circleBtnClass, utilityOpen && 'bg-secondary text-foreground')}
+            onClick={onToggleOverview}
+            aria-label="نمای کلی پنل کناری"
+            aria-pressed={!sidePanelOpen && overviewVisible}
+            className={cn(circleBtnClass, !sidePanelOpen && overviewVisible && activeBtnClass)}
+          >
+            <RiFileList2Line className="size-3.5" />
+          </button>
+        </Tooltip>
+
+        <Tooltip
+          content={sidePanelOpen ? 'بستن پنل کناری' : 'باز کردن پنل کناری'}
+          side="bottom"
+        >
+          <button
+            type="button"
+            onClick={onToggleSidePanel}
+            aria-label={sidePanelOpen ? 'بستن پنل کناری' : 'باز کردن پنل کناری'}
+            aria-expanded={sidePanelOpen}
+            className={cn(circleBtnClass, sidePanelOpen && activeBtnClass)}
           >
             <RiLayoutLeftLine className="size-3.5" />
           </button>

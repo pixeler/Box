@@ -4,24 +4,58 @@ import { updateKeyboardTheme, updateStatusBarTheme } from './capacitor';
 export type SurfaceMode = 'dark-sidebar' | 'light-sidebar' | 'dark' | 'light';
 export type DepthLevel = 'off' | 'low' | 'medium' | 'high';
 export type TextScale = 'sm' | 'md' | 'lg';
-export type FontChoice = 'estedad' | 'dana';
+export type FontChoice = 'estedad' | 'dana' | 'pishkhan' | 'system';
+export type PrimaryColorId =
+  | 'default'
+  | 'coral'
+  | 'orange'
+  | 'amber'
+  | 'emerald'
+  | 'teal'
+  | 'blue'
+  | 'indigo'
+  | 'purple'
+  | 'rose'
+  | 'slate';
+
+export const PRIMARY_COLORS: {
+  id: PrimaryColorId;
+  label: string;
+  hex: string;
+  hsl: string;
+  fgHsl: string;
+}[] = [
+  { id: 'default', label: 'پیش‌فرض تم', hex: '', hsl: '', fgHsl: '' },
+  { id: 'coral', label: 'مرجانی', hex: '#ef5336', hsl: '10 85% 57%', fgHsl: '0 0% 100%' },
+  { id: 'orange', label: 'نارنجی', hex: '#f97316', hsl: '25 95% 53%', fgHsl: '0 0% 100%' },
+  { id: 'amber', label: 'کهربایی', hex: '#eab308', hsl: '45 93% 47%', fgHsl: '0 0% 10%' },
+  { id: 'emerald', label: 'زمردی', hex: '#22c55e', hsl: '142 71% 45%', fgHsl: '0 0% 100%' },
+  { id: 'teal', label: 'فیروزه‌ای', hex: '#14b8a6', hsl: '173 80% 40%', fgHsl: '0 0% 100%' },
+  { id: 'blue', label: 'آبی', hex: '#3b82f6', hsl: '217 91% 60%', fgHsl: '0 0% 100%' },
+  { id: 'indigo', label: 'نیلی', hex: '#6366f1', hsl: '239 84% 67%', fgHsl: '0 0% 100%' },
+  { id: 'purple', label: 'بنفش', hex: '#a855f7', hsl: '271 91% 65%', fgHsl: '0 0% 100%' },
+  { id: 'rose', label: 'سرخابی', hex: '#f43f5e', hsl: '350 89% 60%', fgHsl: '0 0% 100%' },
+  { id: 'slate', label: 'خاکستری', hex: '#71717a', hsl: '240 5% 46%', fgHsl: '0 0% 100%' },
+];
 
 export interface AppearanceSettings {
   surface: SurfaceMode;
   depth: DepthLevel;
   textScale: TextScale;
   font: FontChoice;
-  /** Darvish is only for titles; the body text keeps the chosen app font. */
-  darvishTitles: boolean;
+  displayHeadingFont: boolean;
+  primaryColor: PrimaryColorId;
 }
 
 export type SidebarNavId =
   | 'tasks'
   | 'upcoming'
+  | 'habits'
   | 'calendar'
   | 'notes'
   | 'boxes'
   | 'tags'
+  | 'views'
   | 'collections'
   | 'saved'
   | 'focus';
@@ -43,6 +77,10 @@ export type StartViewId = 'day' | 'upcoming' | 'notebook' | 'boxes';
 export interface GeneralPreferences {
   weekStart: 'sat' | 'sun' | 'mon';
   timeFormat: '24h' | '12h';
+  dayStartHour: number;
+  dayEndHour: number;
+  openIn: 'panel' | 'fullscreen' | 'modal';
+  autoArchiveDays: 0 | 7 | 14 | 30;
   autoRollover: boolean;
   defaultStartView: StartViewId;
   showSidebarCounts: boolean;
@@ -64,21 +102,24 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
   surface: 'dark-sidebar',
   depth: 'medium',
   textScale: 'md',
-  font: 'estedad',
-  darvishTitles: true,
+  font: 'dana',
+  displayHeadingFont: true,
+  primaryColor: 'default',
 };
 
 export const DEFAULT_SIDEBAR_CONFIG: SidebarConfig = {
   visibleNav: {
     tasks: true,
     upcoming: true,
+    habits: false,
     calendar: true,
     notes: true,
     boxes: true,
-    tags: true,
-    collections: true,
-    saved: true,
-    focus: true,
+    tags: false,
+    views: false,
+    collections: false,
+    saved: false,
+    focus: false,
   },
   sections: [
     { id: 'pinned', visible: true },
@@ -89,6 +130,10 @@ export const DEFAULT_SIDEBAR_CONFIG: SidebarConfig = {
 export const DEFAULT_GENERAL_PREFS: GeneralPreferences = {
   weekStart: 'sat',
   timeFormat: '24h',
+  dayStartHour: 8,
+  dayEndHour: 22,
+  openIn: 'panel',
+  autoArchiveDays: 0,
   autoRollover: true,
   defaultStartView: 'day',
   showSidebarCounts: true,
@@ -138,8 +183,20 @@ export function getStoredAppearance(): AppearanceSettings {
         parsed.textScale === 'sm' || parsed.textScale === 'md' || parsed.textScale === 'lg'
           ? parsed.textScale
           : DEFAULT_APPEARANCE.textScale,
-      font: parsed.font === 'dana' ? 'dana' : DEFAULT_APPEARANCE.font,
-      darvishTitles: typeof parsed.darvishTitles === 'boolean' ? parsed.darvishTitles : true,
+      font:
+        parsed.font === 'estedad' ||
+        parsed.font === 'dana' ||
+        parsed.font === 'pishkhan' ||
+        parsed.font === 'system'
+          ? parsed.font
+          : 'dana',
+      displayHeadingFont:
+        typeof (parsed as any).displayHeadingFont === 'boolean'
+          ? (parsed as any).displayHeadingFont
+          : true,
+      primaryColor: PRIMARY_COLORS.some((c) => c.id === (parsed as any).primaryColor)
+        ? ((parsed as any).primaryColor as PrimaryColorId)
+        : DEFAULT_APPEARANCE.primaryColor,
     };
   } catch {
     return DEFAULT_APPEARANCE;
@@ -154,7 +211,18 @@ export function applyAppearance(settings: AppearanceSettings): void {
   root.setAttribute('data-depth', settings.depth);
   root.setAttribute('data-text-scale', settings.textScale);
   root.setAttribute('data-font', settings.font);
-  root.setAttribute('data-darvish-titles', settings.darvishTitles ? 'on' : 'off');
+  root.setAttribute('data-heading-font', settings.displayHeadingFont ? 'display' : 'inherit');
+
+  const chosenColor = PRIMARY_COLORS.find((c) => c.id === settings.primaryColor);
+  if (chosenColor && chosenColor.id !== 'default' && chosenColor.hsl) {
+    root.style.setProperty('--primary', chosenColor.hsl);
+    root.style.setProperty('--primary-foreground', chosenColor.fgHsl);
+    root.style.setProperty('--ring', chosenColor.hsl);
+  } else {
+    root.style.removeProperty('--primary');
+    root.style.removeProperty('--primary-foreground');
+    root.style.removeProperty('--ring');
+  }
 
   // Main surface dark vs light drives Tailwind's `.dark` class
   const isMainDark = settings.surface === 'dark' || settings.surface === 'light-sidebar';
@@ -224,13 +292,15 @@ export function getStoredSidebarConfig(): SidebarConfig {
     const visibleNav: Record<SidebarNavId, boolean> = {
       tasks: parsed.visibleNav?.tasks ?? true,
       upcoming: parsed.visibleNav?.upcoming ?? true,
+      habits: parsed.visibleNav?.habits ?? false,
       calendar: parsed.visibleNav?.calendar ?? true,
       notes: parsed.visibleNav?.notes ?? true,
       boxes: parsed.visibleNav?.boxes ?? true,
-      tags: parsed.visibleNav?.tags ?? true,
-      collections: parsed.visibleNav?.collections ?? true,
-      saved: parsed.visibleNav?.saved ?? true,
-      focus: parsed.visibleNav?.focus ?? true,
+      tags: parsed.visibleNav?.tags ?? false,
+      views: parsed.visibleNav?.views ?? false,
+      collections: parsed.visibleNav?.collections ?? false,
+      saved: parsed.visibleNav?.saved ?? false,
+      focus: parsed.visibleNav?.focus ?? false,
     };
     const validIds: SidebarSectionId[] = ['pinned', 'recents'];
     const incoming = Array.isArray(parsed.sections) ? parsed.sections : [];
@@ -293,6 +363,22 @@ export function getStoredGeneralPrefs(): GeneralPreferences {
       weekStart:
         parsed.weekStart === 'mon' || parsed.weekStart === 'sun' ? parsed.weekStart : 'sat',
       timeFormat: parsed.timeFormat === '12h' ? '12h' : '24h',
+      dayStartHour:
+        typeof parsed.dayStartHour === 'number' && parsed.dayStartHour >= 4 && parsed.dayStartHour <= 14
+          ? parsed.dayStartHour
+          : DEFAULT_GENERAL_PREFS.dayStartHour,
+      dayEndHour:
+        typeof parsed.dayEndHour === 'number' && parsed.dayEndHour >= 16 && parsed.dayEndHour <= 24
+          ? parsed.dayEndHour
+          : DEFAULT_GENERAL_PREFS.dayEndHour,
+      openIn:
+        parsed.openIn === 'fullscreen' || parsed.openIn === 'modal'
+          ? parsed.openIn
+          : 'panel',
+      autoArchiveDays:
+        parsed.autoArchiveDays === 7 || parsed.autoArchiveDays === 14 || parsed.autoArchiveDays === 30
+          ? parsed.autoArchiveDays
+          : 0,
       autoRollover: parsed.autoRollover !== false,
       defaultStartView:
         parsed.defaultStartView === 'upcoming' ||

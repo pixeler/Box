@@ -64,7 +64,7 @@ export const ToastContainer: React.FC = () => {
   return (
     <div
       aria-live={current.kind === 'error' ? 'assertive' : 'polite'}
-      className={`pointer-events-none fixed inset-x-0 z-[950] flex justify-center px-4 select-none ${
+      className={`pointer-events-none fixed inset-x-0 z-[var(--z-toast)] flex justify-center px-4 select-none ${
         desktop ? 'top-12' : 'top-4'
       }`}
     >

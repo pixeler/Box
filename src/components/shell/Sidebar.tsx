@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Note, Task } from '@/types/models';
-import type { ActiveTab } from '@/components/navigation/BottomDock';
+import type { ActiveTab } from '@/lib/router';
 import type { SettingsSection } from '@/components/profile/settingsTypes';
 import { useAuth } from '@/lib/auth';
 import { syncManager, type SyncState } from '@/lib/sync';
@@ -27,11 +27,13 @@ import { getTagColor } from '@/components/tags/tagTheme';
 import { useRecentItems, type RecentItem } from '@/hooks/useRecentItems';
 import { useSidebarConfig } from '@/lib/appearance';
 import {
+  Archive,
   ArrowUpDown,
   Bookmark,
   Calendar,
   CalendarRange,
   Check,
+  CheckSquare,
   Hash,
   ChevronDown,
   CircleCheck,
@@ -41,6 +43,8 @@ import {
   Database,
   Ellipsis,
   Files,
+  Filter,
+  Flame,
   Folder,
   Info,
   LogOut,
@@ -121,7 +125,14 @@ const NAV_ITEMS = [
     label: 'امروز',
     icon: Sun,
     activeIcon: Sun,
-    match: ['day', 'todo'] as ActiveTab[],
+    match: ['day'] as ActiveTab[],
+  },
+  {
+    id: 'tasks' as const,
+    label: 'کارها',
+    icon: CheckSquare,
+    activeIcon: CheckSquare,
+    match: ['tasks'] as ActiveTab[],
   },
 ];
 
@@ -210,6 +221,7 @@ const Shortcut: React.FC<{ children: React.ReactNode; className?: string }> = ({
   className,
 }) => (
   <kbd
+    dir="ltr"
     className={cn(
       'inline-flex h-5 min-w-5 items-center justify-center rounded-[5px] border border-border/70 bg-background/30 px-1.5 font-sans text-[10px] font-medium leading-none text-subtle',
       className
@@ -413,9 +425,8 @@ const RecentRow: React.FC<{
   const toggleTaskDone = async () => {
     if (item.type !== 'task') return;
     try {
-      const nextStatus = item.task.status === 'done' ? 'open' : 'done';
-      await taskRepo.update(item.task.id, { status: nextStatus });
-      toast.show(nextStatus === 'done' ? 'کار انجام شد' : 'کار به حالت باز برگشت');
+      const updated = await taskRepo.toggleDone(item.task.id);
+      toast.show(updated.status === 'done' ? 'کار انجام شد' : 'کار به حالت باز برگشت');
       await refresh();
       clearPreview(true);
     } catch (error) {
@@ -857,6 +868,14 @@ const AccountMenu: React.FC<{
           <RiLineChartLine className="size-4 text-subtle" />
           <span className="flex-1">مرور و گزارش</span>
         </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={() => {
+            navigateRoute({ tab: 'archive', folderId: null, noteId: null, section: null });
+          }}
+        >
+          <Archive className="size-4 text-subtle" />
+          <span className="flex-1">بایگانی</span>
+        </DropdownMenuItem>
         <DropdownMenuItem onSelect={onOpenTags}>
           <Hash className="size-4 text-subtle" />
           <span className="flex-1">برچسب‌ها</span>
@@ -971,9 +990,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     boxes,
     tagsMap,
     setCurrentFolderId,
-    setEditingNote,
-    setNoteEditModalOpen,
-    setNoteViewModeOverride,
+    openNoteInPage,
   } = useNotebook();
   const {
     items: recentItems,
@@ -1049,9 +1066,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const openNote = (note: Note) => {
     onTabChange('notebook');
     setCurrentFolderId(note.box_id ?? null);
-    setEditingNote(note);
-    setNoteViewModeOverride('fullscreen');
-    setNoteEditModalOpen(true);
+    openNoteInPage(note);
     onNavigate?.();
   };
 
@@ -1312,6 +1327,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
           />
         )}
 
+        {sidebarConfig.visibleNav.habits && (
+          <SidebarNavItem
+            label="عادت‌ها"
+            icon={Flame}
+            active={activeTab === 'habits'}
+            compact={compact}
+            onClick={() => navigate('habits')}
+          />
+        )}
+
         {sidebarConfig.visibleNav.calendar && (
           <SidebarNavItem
             label="تقویم"
@@ -1440,6 +1465,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
               navigateRoute({ tab: 'notebook', folderId: null, noteId: null, section: 'tags' });
               onNavigate?.();
             }}
+          />
+        )}
+
+        {sidebarConfig.visibleNav.views && (
+          <SidebarNavItem
+            label="نماها"
+            icon={Filter}
+            active={activeTab === 'views'}
+            compact={compact}
+            onClick={() => navigate('views')}
           />
         )}
 

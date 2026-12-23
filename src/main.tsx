@@ -48,7 +48,7 @@ afterFirstPaint(() => {
   runWhenIdle(() => {
     void import('./components/calendar/CalendarView');
     void import('./components/notebook/NotebookView');
-    void import('./components/todo/TodoView');
+    void import('./components/tasks/AllTasksView');
     void import('./components/focus/FocusView');
   }, 3000);
 

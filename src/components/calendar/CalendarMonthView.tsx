@@ -295,7 +295,7 @@ export const CalendarMonthView: React.FC<CalendarMonthViewProps> = ({
                           e.stopPropagation();
                           onOpenDay(cell.dateKey);
                         }}
-                        className="w-full rounded-md px-1.5 py-0.5 text-right text-[9.5px] font-medium text-muted-foreground/80 transition-colors hover:bg-secondary/50 hover:text-foreground cursor-pointer"
+                        className="w-full shrink-0 truncate rounded-md px-1.5 py-0.5 text-right text-[9.5px] font-medium text-muted-foreground/80 transition-colors hover:bg-secondary/50 hover:text-foreground cursor-pointer"
                       >
                         +{toPersianDigits(cell.tasks.length - 3)} کار دیگر
                       </button>

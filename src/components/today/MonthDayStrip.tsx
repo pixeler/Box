@@ -350,32 +350,41 @@ export const MonthDayStrip: React.FC<MonthDayStripProps> = ({
             onFocus={(event) => openTip(day.key, event.currentTarget)}
             onBlur={scheduleClose}
             aria-pressed={day.isSelected}
+            data-holiday={day.isRedDay ? 'true' : undefined}
             aria-describedby={tip?.key === day.key ? 'day-occasion-tip' : undefined}
             aria-label={`${toPersianDigits(day.day)} ${day.weekday}${
               day.isOfficial ? '، تعطیل رسمی' : ''
             }${day.hasOccasion ? '، دارای مناسبت' : ''}${day.hasTask ? '، دارای کار' : ''}`}
             style={{ borderRadius: 9999 }}
             className={cn(
-              'relative flex h-[62px] w-[46px] shrink-0 select-none flex-col items-center justify-center gap-0.5 pb-1 transition-colors',
-              day.isSelected ? 'bg-secondary' : 'hover:bg-foreground/[0.04]'
+              'relative flex h-[68px] w-[52px] shrink-0 select-none flex-col items-center justify-center gap-1 pb-1 transition-colors',
+              day.isSelected && day.isRedDay
+                ? 'bg-destructive text-white ring-1 ring-destructive/40 hover:bg-destructive/90'
+                : day.isSelected
+                ? 'bg-secondary ring-1 ring-border/70'
+                : 'hover:bg-foreground/[0.04]'
             )}
           >
             <span
               className={cn(
-                'text-[10px] font-medium leading-3.5 transition-colors',
-                day.isRedDay
-                  ? 'text-destructive/75'
+                'text-[11px] font-semibold leading-3.5 transition-colors',
+                day.isSelected && day.isRedDay
+                  ? 'text-white/90'
+                  : day.isRedDay
+                  ? 'text-destructive/80'
                   : day.isSelected
-                    ? 'text-foreground/55'
-                    : 'text-muted-foreground/60'
+                    ? 'text-foreground/75'
+                    : 'text-muted-foreground/70'
               )}
             >
               {day.weekday}
             </span>
             <span
               className={cn(
-                'text-[16.5px] font-semibold leading-5 tabular-nums transition-colors',
-                day.isRedDay
+                'text-[18px] font-bold leading-5 transition-colors',
+                day.isSelected && day.isRedDay
+                  ? 'text-white'
+                  : day.isRedDay
                   ? 'text-destructive'
                   : day.isSelected || day.isToday
                     ? 'text-foreground'
@@ -394,12 +403,21 @@ export const MonthDayStrip: React.FC<MonthDayStripProps> = ({
                   <span
                     className={cn(
                       'size-[3px] rounded-full',
-                      day.isOfficial ? 'bg-destructive/80' : 'bg-muted-foreground/40'
+                      day.isSelected && day.isRedDay
+                        ? 'bg-white/90'
+                        : day.isOfficial
+                        ? 'bg-destructive/80'
+                        : 'bg-muted-foreground/40'
                     )}
                   />
                 ) : null}
                 {day.hasTask ? (
-                  <span className="size-[3px] rounded-full bg-muted-foreground/60" />
+                  <span
+                    className={cn(
+                      'size-[3px] rounded-full',
+                      day.isSelected && day.isRedDay ? 'bg-white/80' : 'bg-muted-foreground/60'
+                    )}
+                  />
                 ) : null}
               </span>
             ) : null}

@@ -1,6 +1,6 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { getOverlayPortalTarget } from '@/lib/overlay';
+import { getOverlayPortalTarget } from '@/lib/overlayLayer';
 import { RiCalendarEventLine, RiDeleteBinLine, RiCloseLine } from '@remixicon/react';
 
 interface RecurringDeleteSheetProps {
@@ -35,7 +35,7 @@ export const RecurringDeleteSheet: React.FC<RecurringDeleteSheetProps> = ({
       >
         {/* Header */}
         <div className="flex items-center justify-between pb-1 border-b border-border/40">
-          <h3 className="text-base font-bold text-foreground">حذف تسک تکرارشونده</h3>
+          <h3 className="text-base font-bold text-foreground">حذف کار تکرارشونده</h3>
           <button
             type="button"
             onClick={onClose}
@@ -47,7 +47,7 @@ export const RecurringDeleteSheet: React.FC<RecurringDeleteSheetProps> = ({
 
         {/* Description */}
         <p className="text-xs text-muted-foreground leading-relaxed">
-          تسک «<span className="font-semibold text-foreground">{taskTitle}</span>» یک تسک تکرارشونده است. چطور می‌خواهید آن را حذف کنید؟
+          کار «<span className="font-semibold text-foreground">{taskTitle}</span>» یک کار تکرارشونده است. چطور می‌خواهی آن را حذف کنی؟
         </p>
 
         {/* Actions */}
@@ -69,7 +69,7 @@ export const RecurringDeleteSheet: React.FC<RecurringDeleteSheetProps> = ({
                 حذف فقط برای امروز
               </span>
               <span className="text-[11px] text-muted-foreground">
-                تسک فقط از این روز حذف می‌شود و تکرارهای روزهای دیگر باقی می‌مانند
+                کار فقط از این روز حذف می‌شود و تکرارهای روزهای دیگر باقی می‌مانند
               </span>
             </div>
           </button>
@@ -88,10 +88,10 @@ export const RecurringDeleteSheet: React.FC<RecurringDeleteSheetProps> = ({
             </div>
             <div className="flex flex-col">
               <span className="text-sm font-semibold text-rose-600 dark:text-rose-400">
-                حذف کل این تسک تکرارشونده
+                حذف کل این کار تکرارشونده
               </span>
               <span className="text-[11px] text-muted-foreground">
-                این تسک برای همیشه و از تمام روزها حذف خواهد شد
+                این کار برای همیشه و از تمام روزها حذف می‌شود
               </span>
             </div>
           </button>

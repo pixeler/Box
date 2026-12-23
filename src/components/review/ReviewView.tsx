@@ -33,6 +33,7 @@ import {
   type WeeklyAnswers,
 } from '@/lib/review';
 import { formatJalaliDisplay, parseJalaliKey, toPersianDigits } from '@/lib/jalali';
+import { useOverlayLayer } from '@/lib/overlayLayer';
 
 interface ReviewViewProps {
   open: boolean;
@@ -184,6 +185,7 @@ export default function ReviewView({ open, onClose, startTab = 'report' }: Revie
   const [tab, setTab] = useState<'report' | 'week'>(startTab);
   const [answers, setAnswers] = useState<WeeklyAnswers>(() => loadWeeklyAnswers(''));
   const [savedFlash, setSavedFlash] = useState(false);
+  const { zIndex: overlayZ } = useOverlayLayer(open);
 
   useEffect(() => {
     if (!open) return;
@@ -258,10 +260,14 @@ export default function ReviewView({ open, onClose, startTab = 'report' }: Revie
   return (
     <div
       dir="rtl"
-      className="fixed inset-0 z-[190] overflow-y-auto bg-black/45 p-3 backdrop-blur-sm sm:p-6"
+      className="fixed inset-0 overflow-y-auto bg-black/45 p-3 backdrop-blur-sm sm:p-6"
+      style={{ zIndex: overlayZ }}
       onClick={onClose}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="مرور و گزارش"
         onClick={(event) => event.stopPropagation()}
         className="mx-auto my-2 w-full max-w-[1020px] rounded-[24px] border border-border/80 bg-card p-4 font-sans text-right shadow-2xl sm:p-5"
       >
@@ -310,9 +316,7 @@ export default function ReviewView({ open, onClose, startTab = 'report' }: Revie
                 icon={RiFocus3Line}
                 label="کارهای این هفته"
                 value={`${toPersianDigits(report.weekDone)} کار`}
-                hint={`در ${toPersianDigits(
-                  report.weekActiveDays
-                )} روز از ۷ روز • کل: ${toPersianDigits(report.doneTasks)} کار بسته‌شده`}
+                hint={`در ${toPersianDigits(report.weekActiveDays)} روز از ۷ روز`}
                 delta={weekDoneDelta}
               />
               <StatCard
@@ -629,13 +633,6 @@ export default function ReviewView({ open, onClose, startTab = 'report' }: Revie
             <RiArrowDownSLine className="size-3" />
             از منوی حساب هر وقت خواستی این صفحه را باز کن.
           </p>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg bg-secondary px-3 py-1.5 text-[11.5px] font-medium text-foreground transition-colors hover:bg-secondary/80"
-          >
-            بستن
-          </button>
         </div>
       </div>
     </div>

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 
 /**
  * The app opens modals on top of each other: a note from a task, a task from a
@@ -28,6 +28,32 @@ export interface OverlayLayer {
   zIndex: number;
   /** False while another overlay sits above this one (e.g. its Escape is not ours). */
   isTop: boolean;
+}
+
+/**
+ * The container a modal owns: pickers portal into it so their absolute sheets
+ * sit above the modal that opened them. Falls back to null (the portal default)
+ * when no modal is open.
+ */
+export function getOverlayPortalTarget(): HTMLElement | null {
+  if (typeof document === 'undefined') return null;
+  const modalRoots = document.querySelectorAll<HTMLElement>('[data-overlay-root]');
+  if (modalRoots.length === 0) return null;
+  return modalRoots[modalRoots.length - 1];
+}
+
+/** True while any registered modal/overlay is open (FABs hide behind none). */
+export function useAnyOverlayOpen(): boolean {
+  const [open, setOpen] = useState(() => stack.length > 0);
+  useEffect(() => {
+    const listener = () => setOpen(stack.length > 0);
+    listeners.add(listener);
+    listener();
+    return () => {
+      listeners.delete(listener);
+    };
+  }, []);
+  return open;
 }
 
 export function useOverlayLayer(active: boolean): OverlayLayer {

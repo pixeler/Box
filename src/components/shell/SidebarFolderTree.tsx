@@ -431,9 +431,8 @@ export const SidebarFolderTree: React.FC<SidebarFolderTreeProps> = ({
     setCurrentFolderId,
     editingNote,
     noteEditModalOpen,
-    setEditingNote,
-    setNoteEditModalOpen,
-    setNoteViewModeOverride,
+    openNoteInPage,
+    closeNote,
     loadData,
     handleOpenCreateBox,
     setBoxToEdit,
@@ -524,9 +523,7 @@ export const SidebarFolderTree: React.FC<SidebarFolderTreeProps> = ({
     // Show the note's own folder behind it, so closing the note lands on the
     // folder the note lives in, and open the note in its full view.
     setCurrentFolderId(note.box_id ?? null);
-    setEditingNote(note);
-    setNoteEditModalOpen(true);
-    setNoteViewModeOverride('fullscreen');
+    openNoteInPage(note);
     onNavigate();
   };
 
@@ -556,8 +553,7 @@ export const SidebarFolderTree: React.FC<SidebarFolderTreeProps> = ({
     try {
       await noteRepo.softDelete(note.id);
       if (editingNote?.id === note.id) {
-        setNoteEditModalOpen(false);
-        setEditingNote(null);
+        closeNote();
       }
       toast.show('یادداشت حذف شد');
       await loadData();

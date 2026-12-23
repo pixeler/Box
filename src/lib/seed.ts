@@ -1,4 +1,4 @@
-import { boxRepo, eventRepo, noteRepo, tagRepo, taskRepo } from '@/repositories';
+import { boxRepo, noteRepo, tagRepo, taskRepo } from '@/repositories';
 import { getTodayJalaliKey } from './jalali';
 import { isDemoMode } from './demoMode';
 
@@ -13,6 +13,8 @@ import { isDemoMode } from './demoMode';
 
 const LEGACY_SEED_FLAG = 'second_brain_demo_seeded';
 const ONBOARDING_FLAG = 'second_brain_onboarding_seeded_v1';
+export const SAMPLE_TAG_NAME = 'نمونه';
+const SAMPLE_BOX_TITLE = 'راهنمای جعبه';
 
 const LEGACY_TASK_TITLES = new Set([
   'تکمیل دیزاین تسک در روزا',
@@ -154,33 +156,55 @@ async function runOnboardingSeed(): Promise<boolean> {
   const cleaned = await removeLegacyDemoData();
   const healed = await healGuideProject();
 
-  if (localStorage.getItem(ONBOARDING_FLAG) === 'true') return cleaned || healed;
+  // Do not silently seed new guests — let the 4-step Onboarding tour decide
+  // whether the user wants sample data or a clean workspace.
+  return cleaned || healed;
+}
 
+/**
+ * Checks whether the workspace currently contains any sample items tagged with
+ * `نمونه` or the sample guide project box.
+ */
+export async function hasSampleWorkspace(): Promise<boolean> {
   try {
-    const [tasks, notes, boxes, events] = await Promise.all([
-      taskRepo.list(),
-      noteRepo.list(),
+    const [tags, tasks, notes, boxes] = await Promise.all([
+      tagRepo.listAll(),
+      taskRepo.list({ includeArchived: true }),
+      noteRepo.list({ includeArchived: true }),
       boxRepo.list(),
-      eventRepo.list(),
     ]);
-
-    // A guest who already made something is not a first-time guest anymore.
-    if (tasks.length > 0 || notes.length > 0 || boxes.length > 0 || events.length > 0) {
-      return cleaned || healed;
+    const sampleTag = tags.find((t) => t.name === SAMPLE_TAG_NAME);
+    if (sampleTag) {
+      const hasTaggedTask = tasks.some((t) => t.tag_ids.includes(sampleTag.id));
+      const hasTaggedNote = notes.some((n) => n.tag_ids.includes(sampleTag.id));
+      if (hasTaggedTask || hasTaggedNote) return true;
     }
+    return boxes.some((b) => b.title === SAMPLE_BOX_TITLE);
+  } catch {
+    return false;
+  }
+}
 
+/**
+ * Seeds a clean, realistic sample workspace tagged with `نمونه` so the user
+ * can explore projects, subtasks, linked notes, and habits, then delete all
+ * sample records in one click without touching their own data.
+ */
+export async function seedSampleWorkspace(): Promise<boolean> {
+  try {
     const todayKey = getTodayJalaliKey();
-    const tag = await tagRepo.getOrCreate('شروع', 'manual');
-
-    // The guide is a real project from the first run, so progress, tasks and
-    // the board are visible instead of being an empty feature to discover.
-    const guideBox = await boxRepo.create({
-      title: 'راهنمای جعبه',
-      image: 'Box 2.png',
-      order: 0,
-      kind: 'project',
-      status: 'active',
-    });
+    const tag = await tagRepo.getOrCreate(SAMPLE_TAG_NAME, 'manual');
+    const existingBoxes = await boxRepo.list();
+    let guideBox = existingBoxes.find((b) => b.title === SAMPLE_BOX_TITLE);
+    if (!guideBox) {
+      guideBox = await boxRepo.create({
+        title: SAMPLE_BOX_TITLE,
+        image: 'Box 2.png',
+        order: 0,
+        kind: 'project',
+        status: 'active',
+      });
+    }
 
     const guideNote = await noteRepo.create({
       entry_id: null,
@@ -191,26 +215,12 @@ async function runOnboardingSeed(): Promise<boolean> {
         'این یادداشت را باز نگه دار و قدم‌به‌قدم امتحان کن:',
         '',
         '• در «امروز» دکمه + یا میان‌بر T یک کار تازه می‌سازد.',
-        '• هر کار را باز کن تا زیرکار، یادداشت پیوندشده و یادآور داشته باشد.',
+        '• روی هر کار کلیک کن تا در پنل کناری باز شود و زیرکار، مهلت نهایی یا یادداشت پیوندشده اضافه کنی.',
         '• در «تقویم» بین نمای هفته، ماه و سال جابه‌جا شو.',
-        '• در «همه کارها» و «تمرکز» از سایدبار دنبال کارهای دیگر برو.',
-        '• یادداشت‌ها را می‌توانی داخل جعبه‌ها دسته‌بندی کنی.',
+        '• هر وقت خواستی، از تنظیمات ▸ عمومی با یک کلیک تمام داده‌های دارای برچسب «نمونه» را پاک کن.',
       ].join('\n'),
       icon: '👋',
-      tag_ids: [tag.id],
-    });
-
-    await noteRepo.create({
-      entry_id: null,
-      type: 'note',
-      title: 'سه قدم برای شروع',
-      body: [
-        '۱. سه کار مهم امروزت را بنویس.',
-        '۲. برای هر کار یک قدم کوچک تعریف کن.',
-        '۳. آخر شب یک یادداشت کوتاه از روزت بنویس.',
-      ].join('\n'),
       pinned: true,
-      icon: '🌱',
       tag_ids: [tag.id],
     });
 
@@ -234,7 +244,7 @@ async function runOnboardingSeed(): Promise<boolean> {
       box_id: guideBox.id,
       title: 'یک کار تازه برای امروز بساز',
       description:
-        'از دکمه + بالای «امروز» یا میان‌بر T استفاده کن. کارها را می‌شود برای صبح، طول روز یا عصر ساخت.',
+        'از دکمه + افزودن کار یا میان‌بر T استفاده کن. می‌توانی اولویت، زمان و برچسب را مستقیم داخل متن بنویسی.',
       status: 'open',
       due_date: todayKey,
       time_of_day: 'morning',
@@ -249,7 +259,7 @@ async function runOnboardingSeed(): Promise<boolean> {
       box_id: guideBox.id,
       title: 'برای این کار یک زیرکار اضافه کن',
       description:
-        'کار را باز کن و در بخش «زیرکارها» اولین قدم کوچک را بنویس. زیرکارها همین‌جا داخل خود کار زندگی می‌کنند.',
+        'کار را در پنل کناری باز کن و در بخش «زیرکارها» اولین قدم کوچک را بنویس.',
       status: 'open',
       due_date: todayKey,
       time_of_day: 'day',
@@ -263,7 +273,7 @@ async function runOnboardingSeed(): Promise<boolean> {
       box_id: guideBox.id,
       title: 'یادداشت راهنما را باز کن',
       description:
-        'این کار به یادداشت «جعبه چطور کار می‌کند؟» پیوند خورده است. روی عنوان یادداشت در کارت کار بزن.',
+        'این کار به یادداشت «جعبه چطور کار می‌کند؟» پیوند خورده است. روی عنوان یادداشت بزن تا در پنل کناری باز شود.',
       status: 'open',
       due_date: todayKey,
       time_of_day: 'evening',
@@ -274,10 +284,61 @@ async function runOnboardingSeed(): Promise<boolean> {
       board_column_id: 'later',
     });
 
-    localStorage.setItem(ONBOARDING_FLAG, 'true');
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(ONBOARDING_FLAG, 'true');
+    }
+    try {
+      window.dispatchEvent(new Event('task-updated'));
+      window.dispatchEvent(new Event('box:data-changed'));
+    } catch {}
     return true;
   } catch (error) {
-    console.warn('Failed to seed guest onboarding:', error);
-    return cleaned;
+    console.warn('Failed to seed sample workspace:', error);
+    return false;
+  }
+}
+
+/**
+ * Deletes every task, note, and the guide box created by `seedSampleWorkspace`
+ * (identified via the `نمونه` tag), leaving all user-created items untouched.
+ */
+export async function clearSampleWorkspace(): Promise<number> {
+  try {
+    const [tags, tasks, notes, boxes] = await Promise.all([
+      tagRepo.listAll(),
+      taskRepo.list({ includeArchived: true }),
+      noteRepo.list({ includeArchived: true }),
+      boxRepo.list(),
+    ]);
+
+    const sampleTag = tags.find((t) => t.name === SAMPLE_TAG_NAME);
+    const sampleTasks = sampleTag
+      ? tasks.filter((t) => t.tag_ids.includes(sampleTag.id))
+      : [];
+    const sampleNotes = sampleTag
+      ? notes.filter((n) => n.tag_ids.includes(sampleTag.id))
+      : [];
+    const sampleBoxes = boxes.filter((b) => b.title === SAMPLE_BOX_TITLE);
+
+    await Promise.all([
+      ...sampleTasks.map((t) => taskRepo.softDelete(t.id)),
+      ...sampleNotes.map((n) => noteRepo.softDelete(n.id)),
+      ...sampleBoxes.map((b) => boxRepo.delete(b.id)),
+    ]);
+
+    if (sampleTag) {
+      const { db } = await import('@/lib/db/dexie');
+      await db.tags.delete(sampleTag.id).catch(() => {});
+    }
+
+    try {
+      window.dispatchEvent(new Event('task-updated'));
+      window.dispatchEvent(new Event('box:data-changed'));
+    } catch {}
+
+    return sampleTasks.length + sampleNotes.length + sampleBoxes.length;
+  } catch (error) {
+    console.warn('Failed to clear sample workspace:', error);
+    return 0;
   }
 }

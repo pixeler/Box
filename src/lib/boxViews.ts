@@ -265,7 +265,9 @@ const TYPE_LABELS: Record<UnifiedBoxItem['kind'], string> = {
 };
 
 const STATUS_LABELS: Record<ItemStatus | 'other', string> = {
-  open: 'در حال انجام',
+  open: 'باز',
+  in_progress: 'در حال انجام',
+  waiting: 'در انتظار',
   done: 'انجام‌شده',
   migrated: 'منتقل‌شده',
   dropped: 'لغوشده',

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import { getOverlayPortalTarget } from '@/lib/overlay';
+import { getOverlayPortalTarget } from '@/lib/overlayLayer';
 import type { Note } from '@/types/models';
 import { noteRepo } from '@/repositories';
 import { toast } from '@/lib/toast';
@@ -117,7 +117,7 @@ export const NoteLinkPickerSheet: React.FC<NoteLinkPickerSheetProps> = ({
       onChange([...selectedNoteIds, created.id]);
       setNewNoteTitle('');
       setSearch('');
-      toast.show('یادداشت ساخته و به تسک لینک شد');
+      toast.show('یادداشت ساخته شد و به کار لینک شد');
     } catch (err) {
       console.error('Failed to create linked note:', err);
       toast.error('ساخت یادداشت انجام نشد');

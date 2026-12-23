@@ -271,7 +271,7 @@ export const Tooltip = React.forwardRef<HTMLElement, TooltipProps>(function Tool
               top: coords ? coords.top : -9999,
               left: coords ? coords.left : -9999,
               visibility: coords ? 'visible' : 'hidden',
-              zIndex: 960,
+              zIndex: 800,
             }}
             className="app-tooltip pointer-events-none select-none flex items-center gap-1.5 whitespace-nowrap rounded-[7px] border border-border/80 bg-popover px-2 py-1 font-sans text-[11.5px] font-normal leading-4 text-popover-foreground shadow-lg"
           >

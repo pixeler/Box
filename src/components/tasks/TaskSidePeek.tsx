@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import type { Box, Note, Subtask, Tag, Task } from '@/types/models';
 import { boxRepo, noteRepo, tagRepo, taskRepo } from '@/repositories';
 import { EntityPropertiesStrip } from '@/components/shared/EntityPropertiesStrip';
-import { toPersianDigits } from '@/lib/jalali';
+import { DeleteConfirmSheet } from '@/components/common/DeleteConfirmSheet';
+import { extractDateOnly, getTodayJalaliKey, toPersianDigits } from '@/lib/jalali';
 import { cn } from '@/lib/utils';
 import { toast } from '@/lib/toast';
 import {
@@ -28,6 +29,9 @@ export interface TaskSidePeekProps {
  * Woday-style left Side-Peek detail panel for a Task:
  * Title, Unified `+` Properties Strip, Description, Nested Subtasks with live `done/total` badge,
  * and Source Note link when created inline inside a Note.
+ *
+ * A task with an empty id is a draft: nothing is written until the first real
+ * edit, so opening «کار جدید» and closing it again leaves no orphan behind.
  */
 export const TaskSidePeek: React.FC<TaskSidePeekProps> = ({
   task,
@@ -40,6 +44,7 @@ export const TaskSidePeek: React.FC<TaskSidePeekProps> = ({
   const [description, setDescription] = useState(task.description ?? '');
   const [subtasks, setSubtasks] = useState<Subtask[]>(task.subtasks ?? []);
   const [newSubtaskTitle, setNewSubtaskTitle] = useState('');
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [boxes, setBoxes] = useState<Box[]>([]);
   const [tags, setTags] = useState<Tag[]>([]);
   const [notes, setNotes] = useState<Note[]>([]);
@@ -67,14 +72,49 @@ export const TaskSidePeek: React.FC<TaskSidePeekProps> = ({
   }, [task.source_note_id]);
 
   const commitPatch = async (patch: Partial<Task>) => {
+    if (!task.id) {
+      // Draft: the first real edit is the submit that creates the task.
+      const draftTitle = (patch.title ?? title).trim();
+      if (!draftTitle) return;
+      const created = await taskRepo.create({
+        entry_id: null,
+        box_id: task.box_id ?? null,
+        title: draftTitle,
+        description: patch.description ?? (description.trim() || undefined),
+        status: 'open',
+        time_of_day: task.time_of_day || 'anytime',
+        due_date: patch.due_date ?? task.due_date,
+        due_time: patch.due_time ?? task.due_time,
+        duration_minutes: patch.duration_minutes ?? task.duration_minutes,
+        priority: patch.priority ?? task.priority,
+        tag_ids: patch.tag_ids ?? task.tag_ids ?? [],
+        subtasks: patch.subtasks ?? task.subtasks ?? [],
+        recurrence_rule: patch.recurrence_rule ?? task.recurrence_rule,
+        recurrence_start_date: patch.recurrence_start_date ?? task.recurrence_start_date,
+        recurrence_end_date: patch.recurrence_end_date ?? task.recurrence_end_date,
+        reminder: patch.reminder ?? task.reminder,
+        location: patch.location ?? task.location,
+        linked_note_ids: patch.linked_note_ids ?? task.linked_note_ids ?? [],
+        pinned: patch.pinned ?? task.pinned,
+      });
+      onUpdated(created);
+      window.dispatchEvent(new CustomEvent('box:data-changed'));
+      return;
+    }
     const next: Task = { ...task, ...patch, updated_at: new Date().toISOString() };
     onUpdated(next);
     await taskRepo.update(task.id, patch);
     window.dispatchEvent(new CustomEvent('box:data-changed'));
   };
 
-  const handleToggleDone = () => {
-    void commitPatch({ status: task.status === 'done' ? 'open' : 'done' });
+  const handleToggleDone = async () => {
+    if (!task.id) return;
+    const updated = await taskRepo.toggleDone(
+      task.id,
+      task.due_date ? extractDateOnly(task.due_date) : getTodayJalaliKey()
+    );
+    onUpdated({ ...task, ...updated });
+    window.dispatchEvent(new CustomEvent('box:data-changed'));
   };
 
   const handleAddSubtask = (e: React.FormEvent) => {
@@ -103,6 +143,10 @@ export const TaskSidePeek: React.FC<TaskSidePeekProps> = ({
   };
 
   const handleDeleteTask = async () => {
+    if (!task.id) {
+      onClose();
+      return;
+    }
     await taskRepo.softDelete(task.id);
     window.dispatchEvent(new CustomEvent('box:data-changed'));
     toast.show('کار حذف شد');
@@ -134,7 +178,7 @@ export const TaskSidePeek: React.FC<TaskSidePeekProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => void handleDeleteTask()}
+            onClick={() => setDeleteConfirmOpen(true)}
             title="حذف کار"
             className="flex size-7 items-center justify-center rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive cursor-pointer"
           >
@@ -303,6 +347,16 @@ export const TaskSidePeek: React.FC<TaskSidePeekProps> = ({
           </form>
         </div>
       </div>
+
+      <DeleteConfirmSheet
+        isOpen={deleteConfirmOpen}
+        title="حذف کار"
+        itemTitle={task.title || 'کار بدون عنوان'}
+        description="آیا از حذف این کار اطمینان داری؟ این عملیات قابل بازگشت نیست."
+        confirmLabel="حذف کار"
+        onConfirm={handleDeleteTask}
+        onClose={() => setDeleteConfirmOpen(false)}
+      />
     </aside>
   );
 };

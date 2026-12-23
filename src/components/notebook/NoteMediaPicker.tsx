@@ -63,7 +63,13 @@ export const NoteMediaPicker: React.FC<NoteMediaPickerProps> = ({
   const removeLabel = target === 'cover' ? 'حذف کاور' : 'حذف پس‌زمینه';
 
   return (
-    <div dir="rtl" className="w-[312px] select-none text-right font-sans">
+    <div
+      dir="rtl"
+      role="dialog"
+      aria-modal="true"
+      aria-label={target === 'cover' ? 'انتخاب کاور' : 'انتخاب پس‌زمینه'}
+      className="w-[312px] select-none text-right font-sans"
+    >
       <div className="mb-2.5 flex items-center justify-between gap-1">
         <div className="flex items-center gap-1">
           {(

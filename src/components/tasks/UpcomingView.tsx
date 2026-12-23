@@ -6,24 +6,23 @@ import {
   addJalaliDays,
   extractDateOnly,
   getFullPersianWeekdayName,
-  getIranianDayOfWeek,
   getTodayJalaliKey,
   jalaliToDate,
   parseJalaliKey,
   toPersianDigits,
 } from '@/lib/jalali';
 import { isTaskOccurringOnDate } from '@/lib/recurrence';
-import { parseQuickTaskInput } from '@/lib/quickTaskParser';
+import { TaskComposer } from '@/components/tasks/TaskComposer';
 import { TaskItemRow } from '@/components/stream/TaskItemRow';
 import { NoteItemRow } from '@/components/stream/NoteItemRow';
 import { MobileScrollArea } from '@/components/layout/MobileScrollArea';
 import { cn } from '@/lib/utils';
 import { toast } from '@/lib/toast';
+import { getTaskDragId, setTaskDragData } from '@/lib/taskDrag';
 import {
   RiAddLine,
   RiArrowLeftSLine,
   RiArrowRightSLine,
-  RiCalendarView,
   RiLayoutColumnLine,
   RiListUnordered,
 } from '@remixicon/react';
@@ -34,15 +33,14 @@ export interface UpcomingViewProps {
 
 const AGENDA_DAYS = 30;
 const BOARD_DAYS = 7;
-const WEEK_DAYS = 7;
 const LAYOUT_STORAGE_KEY = 'box_upcoming_layout_v1';
 
-type UpcomingLayout = 'agenda' | 'board' | 'week';
+type UpcomingLayout = 'agenda' | 'board';
 
 const readSavedLayout = (): UpcomingLayout => {
   try {
     const saved = localStorage.getItem(LAYOUT_STORAGE_KEY);
-    if (saved === 'agenda' || saved === 'board' || saved === 'week') return saved;
+    if (saved === 'agenda' || saved === 'board') return saved;
   } catch {}
   return 'agenda';
 };
@@ -126,18 +124,12 @@ export const UpcomingView: React.FC<UpcomingViewProps> = ({ onDataChanged }) => 
   const [tagsMap, setTagsMap] = useState<Record<string, Tag>>({});
   const [layout, setLayout] = useState<UpcomingLayout>(readSavedLayout);
   const [dayOffset, setDayOffset] = useState(0);
-  const [weekOffset, setWeekOffset] = useState(0);
   const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
   const [dropTargetKey, setDropTargetKey] = useState<string | null>(null);
   const [addingKey, setAddingKey] = useState<string | null>(null);
-  const [newTaskDraft, setNewTaskDraft] = useState('');
 
   const todayKey = getTodayJalaliKey();
   const tomorrowKey = addJalaliDays(todayKey, 1);
-  const todayWeekdayIndex = (() => {
-    const t = parseJalaliKey(todayKey);
-    return getIranianDayOfWeek(jalaliToDate(t.jy, t.jm, t.jd));
-  })();
 
   const loadAll = useCallback(async () => {
     try {
@@ -268,81 +260,26 @@ export const UpcomingView: React.FC<UpcomingViewProps> = ({ onDataChanged }) => 
     return rangeLabelForKeys(boardDays.map((day) => day.dateKey));
   }, [boardDays]);
 
-  /* نمای هفته: شنبهٔ همین هفته (یا هفتهٔ جابه‌جا شده) تا جمعه، همه در یک نگاه. */
-  const weekStartKey = addJalaliDays(todayKey, weekOffset * WEEK_DAYS - todayWeekdayIndex);
-
-  const weekDays = useMemo(() => {
-    return Array.from({ length: WEEK_DAYS }, (_, idx) => {
-      const dateKey = addJalaliDays(weekStartKey, idx);
-      const { openTasks, totalCount, doneCount } = getDayTaskStats(dateKey);
-      return {
-        ...buildDayMeta(dateKey),
-        tasks: openTasks,
-        events: getDayEvents(dateKey),
-        notes: getDayNotes(dateKey),
-        totalCount,
-        doneCount,
-      };
-    });
-  }, [weekStartKey, buildDayMeta, getDayTaskStats, getDayEvents, getDayNotes]);
-
-  const weekRangeLabel = useMemo(
-    () => rangeLabelForKeys(weekDays.map((day) => day.dateKey)),
-    [weekDays]
-  );
-
-  const isShifted = layout === 'week' ? weekOffset !== 0 : dayOffset !== 0;
+  const isShifted = dayOffset !== 0;
   const shiftWindow = (direction: 1 | -1) => {
-    if (layout === 'week') setWeekOffset((offset) => offset + direction);
-    else setDayOffset((offset) => offset + direction * BOARD_DAYS);
+    setDayOffset((offset) => offset + direction * BOARD_DAYS);
   };
   const resetWindow = () => {
     setDayOffset(0);
-    setWeekOffset(0);
   };
 
   const handleDropOnDay = async (targetDateKey: string, event: React.DragEvent) => {
     event.preventDefault();
-    const raw = event.dataTransfer.getData('text/plain');
-    const id = raw.startsWith('migrate:') ? raw.slice('migrate:'.length) : draggedTaskId;
+    const id = getTaskDragId(event) || draggedTaskId;
     setDraggedTaskId(null);
     setDropTargetKey(null);
     if (!id) return;
-    await taskRepo.update(id, { due_date: targetDateKey });
+    await taskRepo.migrate(id, targetDateKey);
     handleStatusChanged();
     const moved = parseJalaliKey(targetDateKey);
     toast.show(
       `به ${toPersianDigits(moved.jd)} ${PERSIAN_MONTH_NAMES[moved.jm - 1]} منتقل شد`
     );
-  };
-
-  /* The quick row speaks the same shorthand as every other composer:
-     «امروز»، «فردا»، «#برچسب»، «!» و «~۳۰د». */
-  const handleQuickAdd = async (e: React.FormEvent, dateKey: string) => {
-    e.preventDefault();
-    const raw = newTaskDraft.trim();
-    if (!raw) return;
-    const parsed = parseQuickTaskInput(raw);
-    setNewTaskDraft('');
-    setAddingKey(null);
-    const tagIds: string[] = [];
-    for (const name of parsed.tagNames) {
-      try {
-        const tag = await tagRepo.getOrCreate(name, 'inline');
-        if (tag && !tagIds.includes(tag.id)) tagIds.push(tag.id);
-      } catch {}
-    }
-    await taskRepo.create({
-      entry_id: null,
-      box_id: null,
-      title: parsed.cleanTitle || raw,
-      status: 'open',
-      due_date: parsed.dueDate ?? dateKey,
-      duration_minutes: parsed.durationMinutes,
-      priority: parsed.priority,
-      tag_ids: tagIds,
-    });
-    handleStatusChanged();
   };
 
   const renderNoteRow = (note: Note) => (
@@ -380,24 +317,28 @@ export const UpcomingView: React.FC<UpcomingViewProps> = ({ onDataChanged }) => 
   const renderInlineAdd = (dateKey: string, alwaysVisible = false) => {
     if (addingKey === dateKey) {
       return (
-        <form onSubmit={(e) => void handleQuickAdd(e, dateKey)} className="pt-0.5">
-          <input
+        <div
+          className="pt-0.5"
+          onKeyDownCapture={(event) => {
+            if (event.key === 'Escape') {
+              event.preventDefault();
+              event.stopPropagation();
+              setAddingKey(null);
+            }
+          }}
+        >
+          <TaskComposer
+            variant="bar"
             autoFocus
-            value={newTaskDraft}
-            onChange={(e) => setNewTaskDraft(e.target.value)}
-            onBlur={() => {
-              if (!newTaskDraft.trim()) setAddingKey(null);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') {
-                setNewTaskDraft('');
-                setAddingKey(null);
-              }
-            }}
+            defaultDateKey={dateKey}
             placeholder="عنوان کار… (امروز، #برچسب، !)"
-            className="h-9 w-full rounded-xl bg-secondary/50 px-3 text-[12.5px] text-foreground outline-none ring-1 ring-ring/50"
+            className="bg-secondary/40"
+            onCreated={() => {
+              setAddingKey(null);
+              handleStatusChanged();
+            }}
           />
-        </form>
+        </div>
       );
     }
 
@@ -406,8 +347,8 @@ export const UpcomingView: React.FC<UpcomingViewProps> = ({ onDataChanged }) => 
         type="button"
         onClick={() => {
           setAddingKey(dateKey);
-          setNewTaskDraft('');
         }}
+        aria-label="افزودن کار"
         className={cn(
           'flex items-center gap-1.5 rounded-lg px-2 py-1 text-[11.5px] text-muted-foreground/65 transition-all hover:bg-secondary/50 hover:text-foreground focus:opacity-100 cursor-pointer',
           alwaysVisible
@@ -435,11 +376,7 @@ export const UpcomingView: React.FC<UpcomingViewProps> = ({ onDataChanged }) => 
             پیش‌رو
           </h1>
           <p className="mt-0.5 text-[12px] leading-5 text-muted-foreground">
-            {layout === 'agenda'
-              ? '۳۰ روز آینده'
-              : layout === 'week'
-                ? `شنبه تا جمعه · ${weekRangeLabel}`
-                : boardRangeLabel}
+            {layout === 'agenda' ? '۳۰ روز آینده' : boardRangeLabel}
           </p>
         </div>
 
@@ -479,20 +416,6 @@ export const UpcomingView: React.FC<UpcomingViewProps> = ({ onDataChanged }) => 
 
           {/* Compact Woday-style [Board | List] pill switcher */}
           <div className="inline-flex items-center rounded-full bg-secondary/70 p-0.5">
-            <button
-              type="button"
-              onClick={() => setLayout('week')}
-              aria-label="نمای هفته"
-              aria-pressed={layout === 'week'}
-              className={cn(
-                'flex size-7 items-center justify-center rounded-full transition-colors cursor-pointer',
-                layout === 'week'
-                  ? 'bg-foreground text-background'
-                  : 'text-muted-foreground hover:text-foreground'
-              )}
-            >
-              <RiCalendarView className="size-3.5" />
-            </button>
             <button
               type="button"
               onClick={() => setLayout('board')}
@@ -580,8 +503,7 @@ export const UpcomingView: React.FC<UpcomingViewProps> = ({ onDataChanged }) => 
                       draggable
                       onDragStart={(e) => {
                         setDraggedTaskId(task.id);
-                        e.dataTransfer.setData('text/plain', `migrate:${task.id}`);
-                        e.dataTransfer.effectAllowed = 'move';
+                        setTaskDragData(e, task.id, { migrate: true });
                       }}
                       onDragEnd={() => {
                         setDraggedTaskId(null);
@@ -596,84 +518,9 @@ export const UpcomingView: React.FC<UpcomingViewProps> = ({ onDataChanged }) => 
             );
           })}
         </MobileScrollArea>
-      ) : layout === 'week' ? (
-        /* نمای هفته: هفت روز در دو سطر (۴ + ۳) زیر هم، تا کل هفته در یک نگاه دیده شود */
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-12 pt-3 sm:px-6">
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {weekDays.map((day) => {
-              const isDrop = dropTargetKey === day.dateKey;
-              const isEmpty =
-                day.tasks.length === 0 && day.events.length === 0 && day.notes.length === 0;
-              return (
-                <div
-                  key={day.dateKey}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    setDropTargetKey(day.dateKey);
-                  }}
-                  onDragLeave={() => setDropTargetKey(null)}
-                  onDrop={(e) => void handleDropOnDay(day.dateKey, e)}
-                  className={cn(
-                    'group/day flex min-h-[168px] flex-col rounded-2xl border border-border/40 bg-secondary/[0.14] p-2.5 transition-colors',
-                    isDrop && 'bg-secondary/35 ring-1 ring-foreground/20'
-                  )}
-                >
-                  <div className="mb-1.5 flex items-center justify-between gap-2">
-                    <span
-                      className={cn(
-                        'truncate text-[13px] font-bold',
-                        day.isToday ? 'text-rose-500' : 'text-foreground'
-                      )}
-                    >
-                      {day.title}
-                    </span>
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      <span className="text-[10.5px] text-muted-foreground/75">
-                        {day.shortDate}
-                      </span>
-                      <DayProgressRing
-                        done={day.doneCount}
-                        total={day.totalCount}
-                        isToday={day.isToday}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="min-w-0 flex-1 space-y-1.5">
-                    {day.events.map(renderEventRow)}
-                    {day.notes.map(renderNoteRow)}
-
-                    {day.tasks.map((task, idx) => (
-                      <TaskItemRow
-                        key={task.id}
-                        task={task}
-                        tagsMap={tagsMap}
-                        currentDateKey={day.dateKey}
-                        onStatusChanged={handleStatusChanged}
-                        isLast={idx === day.tasks.length - 1}
-                        draggable
-                        onDragStart={(e) => {
-                          setDraggedTaskId(task.id);
-                          e.dataTransfer.setData('text/plain', `migrate:${task.id}`);
-                          e.dataTransfer.effectAllowed = 'move';
-                        }}
-                        onDragEnd={() => {
-                          setDraggedTaskId(null);
-                          setDropTargetKey(null);
-                        }}
-                      />
-                    ))}
-
-                    {renderInlineAdd(day.dateKey, isEmpty)}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
       ) : (
-        /* Woday-style Open Multi-Day Column Board (transparent columns, radial ring, unified TaskItemRow) */
-        <div className="flex min-h-0 flex-1 overflow-x-auto px-4 pb-10 pt-3 sm:px-6">
+        /* Column Board: fixed-width Woday-style columns with smooth horizontal scroll. */
+        <div className="flex min-h-0 flex-1 items-start gap-3 overflow-x-auto overflow-y-auto px-4 pb-10 pt-3 sm:px-6">
           {boardDays.map((day) => {
             const isDrop = dropTargetKey === day.dateKey;
             return (
@@ -686,8 +533,8 @@ export const UpcomingView: React.FC<UpcomingViewProps> = ({ onDataChanged }) => 
                 onDragLeave={() => setDropTargetKey(null)}
                 onDrop={(e) => void handleDropOnDay(day.dateKey, e)}
                 className={cn(
-                  'group/day flex w-[276px] shrink-0 flex-col border-e border-border/25 px-3 first:ps-0 last:border-e-0 transition-colors',
-                  isDrop && 'bg-secondary/25 rounded-2xl'
+                  'group/day flex w-[268px] shrink-0 flex-col rounded-2xl border border-border/30 bg-secondary/[0.08] p-3 transition-colors sm:w-[280px]',
+                  isDrop && 'bg-secondary/25'
                 )}
               >
                 {/* Open Column Header: Weekday on right, short date + radial ring on left */}
@@ -724,8 +571,7 @@ export const UpcomingView: React.FC<UpcomingViewProps> = ({ onDataChanged }) => 
                       draggable
                       onDragStart={(e) => {
                         setDraggedTaskId(task.id);
-                        e.dataTransfer.setData('text/plain', `migrate:${task.id}`);
-                        e.dataTransfer.effectAllowed = 'move';
+                        setTaskDragData(e, task.id, { migrate: true });
                       }}
                       onDragEnd={() => {
                         setDraggedTaskId(null);

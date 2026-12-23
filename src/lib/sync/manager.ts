@@ -719,7 +719,7 @@ class SyncManager {
       } else {
         this.setState(
           'synced',
-          `همگام‌سازی موفق (${toPersianDigits(cleanTasks.length)} تسک و ${toPersianDigits(cleanNotes.length)} یادداشت)`
+          `همگام‌سازی موفق (${toPersianDigits(cleanTasks.length)} کار و ${toPersianDigits(cleanNotes.length)} یادداشت)`
         );
       }
 

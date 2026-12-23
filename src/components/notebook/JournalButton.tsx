@@ -55,9 +55,7 @@ export const JournalButton: React.FC<JournalButtonProps> = ({
   const {
     notes,
     boxes,
-    setEditingNote,
-    setNoteEditModalOpen,
-    setNoteViewModeOverride,
+    openNoteInPage,
     setEditingTemplate,
     setTemplateEditorOpen,
     loadData,
@@ -75,9 +73,7 @@ export const JournalButton: React.FC<JournalButtonProps> = ({
   const isToday = dateKey === getTodayJalaliKey();
 
   const openNoteFullscreen = (note: NonNullable<typeof existingJournal>) => {
-    setEditingNote(note);
-    setNoteViewModeOverride('fullscreen');
-    setNoteEditModalOpen(true);
+    openNoteInPage(note);
   };
 
   const openOrCreateForDate = async () => {

@@ -58,8 +58,10 @@ woday-reference-pack/
 # Packaged Windows output
 release/
 
-release-new/
 
 # Feature work parked outside the app (habits and friends) while it is rebuilt.
 shelved/
 release-*/
+
+# Cloud attachment staging
+.cloud-attachments/

@@ -91,6 +91,10 @@ import {
   RiHashtag,
   RiAddLine,
   RiExpandDiagonalLine,
+  RiExpandWidthLine,
+  RiFullscreenLine,
+  RiFullscreenExitLine,
+  RiLayoutColumnLine,
   RiMoreLine,
   RiLandscapeLine,
   RiCalendarLine,
@@ -99,17 +103,26 @@ import {
 
 export type NotionViewMode = 'side-peek' | 'center' | 'fullscreen';
 
+const DEFAULT_NOTE_WIDTH = 840;
+const MIN_NOTE_WIDTH = 640;
+const MAX_NOTE_WIDTH = 1360;
+
 export interface NoteEditModalProps {
   note: Note | null;
   isOpen: boolean;
   onClose: () => void;
-  onSaved: () => void;
+  /** Receives the saved note so the shell can patch its cache without reloading. */
+  onSaved: (note?: Note) => void;
   /** One-shot mode used when a note is opened from the sidebar. */
   initialViewMode?: NotionViewMode;
   /** When set, renders inline inside AppShell's side-peek or main workspace surface instead of a portal modal. */
   inlineMode?: 'peek' | 'page';
   /** Called from the peek panel's expand button to promote the note into the main workspace page. */
   onExpandToPage?: () => void;
+  /** Switches between peek (split-pane), page (full workspace) and zen (focus). */
+  onChangeDisplayMode?: (mode: 'peek' | 'page' | 'zen') => void;
+  /** True while the shell shows the note in zen (focus) mode. */
+  isZen?: boolean;
   /** Ancestor folders of the note, root first, for the breadcrumb. */
   folderTrail?: { id: string; title: string }[];
   onOpenFolder?: (folderId: string | null) => void;
@@ -261,6 +274,8 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
   initialViewMode,
   inlineMode,
   onExpandToPage,
+  onChangeDisplayMode,
+  isZen = false,
   folderTrail = [],
   onOpenFolder,
   template = null,
@@ -297,16 +312,9 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
     if (!note?.created_at || isTemplateMode) return false;
     return Date.now() - new Date(note.created_at).getTime() < 60_000;
   });
-  const [viewMode] = useState<NotionViewMode>(() => {
-    if (initialViewMode) return initialViewMode;
-    if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('notion_note_view_mode') as NotionViewMode;
-      if (saved === 'side-peek' || saved === 'center' || saved === 'fullscreen') {
-        return saved;
-      }
-    }
-    return 'side-peek';
-  });
+  // Only the template editor still uses the windowed layout; regular notes
+  // always render inline inside AppShell (peek, page or zen).
+  const [viewMode] = useState<NotionViewMode>(() => initialViewMode ?? 'center');
 
   const [title, setTitle] = useState(initialData.title);
   const [description, setDescription] = useState(initialData.description);
@@ -373,6 +381,7 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
   });
   const [coverPickerOpen, setCoverPickerOpen] = useState(false);
   const [backgroundPickerOpen, setBackgroundPickerOpen] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   /** The `+` property menu in the header, and the boxes it offers. */
   const [plusMenuOpen, setPlusMenuOpen] = useState(false);
   const [noteBoxes, setNoteBoxes] = useState<Box[]>([]);
@@ -401,6 +410,45 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
   });
   const [zoomOpen, setZoomOpen] = useState(false);
   const [outlineOpen, setOutlineOpen] = useState(false);
+  // Full-width document layout toggle, remembered across notes and sessions.
+  const [fullWidth, setFullWidth] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('box:note-full-width') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [noteWidth, setNoteWidth] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem('box:note-width'));
+      if (Number.isFinite(saved) && saved >= MIN_NOTE_WIDTH && saved <= MAX_NOTE_WIDTH) return saved;
+    } catch {
+      /* Storage disabled */
+    }
+    return DEFAULT_NOTE_WIDTH;
+  });
+  const changeNoteWidth = useCallback((width: number) => {
+    const clamped = Math.min(MAX_NOTE_WIDTH, Math.max(MIN_NOTE_WIDTH, Math.round(width)));
+    setNoteWidth(clamped);
+    setFullWidth(false);
+    try {
+      localStorage.setItem('box:note-width', String(clamped));
+      localStorage.setItem('box:note-full-width', 'false');
+    } catch {
+      /* Storage disabled */
+    }
+  }, []);
+  const toggleFullWidth = useCallback(() => {
+    setFullWidth((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('box:note-full-width', String(next));
+      } catch {
+        /* Storage disabled */
+      }
+      return next;
+    });
+  }, []);
   /** One-shot settle animation when the text size changes. */
   const [zoomBump, setZoomBump] = useState(false);
   const zoomBumpTimer = useRef<number | null>(null);
@@ -424,6 +472,7 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
   const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
 
   const saveTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const editorFlushRef = useRef<(() => void) | null>(null);
   const prevNoteIdRef = useRef(note?.id);
   const prevNoteRef = useRef<Note | null>(note);
   const prevIsOpenRef = useRef(isOpen);
@@ -753,7 +802,7 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
       }
 
       try {
-        await noteRepo.update(saveTarget.id, {
+        const savedNote = await noteRepo.update(saveTarget.id, {
           title: currentTitle,
           description: currentDesc,
           body: currentDesc,
@@ -811,7 +860,7 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
           })
           .then(() => setVersionTick((tick) => tick + 1))
           .catch(() => {});
-        onSaved();
+        onSaved(savedNote);
       } catch (err) {
         console.error('Failed to auto-save note:', err);
       }
@@ -868,6 +917,8 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
 
   const handleClose = () => {
     if (isClosing) return;
+    // Pull the last typed block out of the editor before reading pending state.
+    editorFlushRef.current?.();
     if (saveTimerRef.current) {
       clearTimeout(saveTimerRef.current);
     }
@@ -883,12 +934,19 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
 
     // Only a note nobody wrote in at all is dropped. Any title, text, icon,
     // cover or block means the person did something worth keeping.
+    const last = lastSavedRef.current;
     const isBlankNote =
       !closingTitle.trim() &&
       !closingBody.trim() &&
       !closingIcon &&
       !closingCover &&
-      !noteHasBlocks(closingBodyJson);
+      !noteHasBlocks(closingBodyJson) &&
+      // Anything already persisted means the note was written in, never drop it.
+      !last.title.trim() &&
+      !last.description.trim() &&
+      !last.icon &&
+      !last.cover &&
+      !noteHasBlocks(last.bodyJson);
     if (isBlankNote && note && !isTemplateMode) {
       noteRepo
         .softDelete(note.id)
@@ -896,6 +954,13 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
         .catch((err) => console.error('Failed to discard empty note:', err));
     } else {
       performSave(queued);
+    }
+
+    // Inline notes live inside the shell; close at once so the old exit timer
+    // never stacks on top of the shell's bookkeeping.
+    if (inlineMode && !isTemplateMode) {
+      onClose();
+      return;
     }
 
     setIsClosing(true);
@@ -931,6 +996,11 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
 
+  // Escape must always run the newest close handler. A stale closure from mount
+  // sees empty fields and would treat a freshly typed note as blank.
+  const handleCloseRef = useRef(handleClose);
+  handleCloseRef.current = handleClose;
+
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -953,13 +1023,34 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
           setDeleteConfirmOpen(false);
           return;
         }
+        if (plusMenuOpen) {
+          setPlusMenuOpen(false);
+          return;
+        }
+        if (moreMenuOpen) {
+          setMoreMenuOpen(false);
+          return;
+        }
+        // The inline full page is the document itself, not an overlay: Escape
+        // closes menus above it, never the note the person is writing.
+        if (inlineMode === 'page') return;
         e.preventDefault();
-        handleClose();
+        handleCloseRef.current();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, isTopOverlay, iconPickerOpen, coverPickerOpen, deleteConfirmOpen, historyOpen]);
+  }, [
+    isOpen,
+    isTopOverlay,
+    iconPickerOpen,
+    coverPickerOpen,
+    deleteConfirmOpen,
+    historyOpen,
+    plusMenuOpen,
+    moreMenuOpen,
+    inlineMode,
+  ]);
 
   const handleTogglePin = () => {
     const nextVal = !isPinned;
@@ -1582,12 +1673,83 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
       ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   };
 
+  /** Moves focus from the note title into the first block of the editor body. */
+  const focusEditorBody = () => {
+    const focus = () => {
+      const root = containerRef.current;
+      if (!root) return false;
+      const editable =
+        root.querySelector<HTMLElement>('.bn-editor [contenteditable="true"]') ??
+        root.querySelector<HTMLElement>('.ProseMirror[contenteditable="true"]') ??
+        root.querySelector<HTMLElement>('[contenteditable="true"]');
+      if (!editable) return false;
+      editable.focus();
+      return true;
+    };
+    if (!focus()) window.setTimeout(focus, 80);
+  };
+
+  // Scale column width with zoom (>100%) so zooming text keeps line length comfortable instead of cramping lines.
+  const effectiveNoteMaxWidth = fullWidth
+    ? undefined
+    : Math.round(noteWidth * Math.max(1, noteZoom / 100));
+  const documentWidthStyle: React.CSSProperties | undefined = effectiveNoteMaxWidth
+    ? { maxWidth: `${effectiveNoteMaxWidth}px` }
+    : undefined;
+
   // Shared column for the title and the editor body: centred and a little
   // wider in full screen, plain padded content in the windowed modes.
   const contentColumnClass =
     viewMode === 'fullscreen'
-      ? 'mx-auto w-full max-w-[900px] px-5 pt-6 sm:px-12 sm:pt-8'
+      ? 'mx-auto w-full px-5 pt-6 sm:px-12 sm:pt-8'
       : 'px-5 sm:px-12';
+
+  const widthControlSection = (
+    <div className="mt-3 border-t border-border/60 pt-2.5">
+      <div className="flex items-center justify-between text-[11.5px] text-muted-foreground">
+        <span>عرض صفحه</span>
+        <span className="font-medium text-foreground">
+          {fullWidth ? 'تمام‌عرض' : `${toPersianDigits(noteWidth)}px`}
+        </span>
+      </div>
+      <input
+        type="range"
+        min={MIN_NOTE_WIDTH}
+        max={MAX_NOTE_WIDTH}
+        step={40}
+        value={fullWidth ? MAX_NOTE_WIDTH : noteWidth}
+        onChange={(e) => changeNoteWidth(Number(e.target.value))}
+        aria-label="عرض صفحه یادداشت"
+        className="mt-2 w-full accent-foreground"
+      />
+      <div className="mt-1.5 flex items-center justify-between gap-1">
+        {noteWidth !== DEFAULT_NOTE_WIDTH || fullWidth ? (
+          <button
+            type="button"
+            onClick={() => changeNoteWidth(DEFAULT_NOTE_WIDTH)}
+            className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+          >
+            <RiRefreshLine className="size-3" />
+            پیش‌فرض
+          </button>
+        ) : (
+          <span className="text-[11px] text-muted-foreground/60">استاندارد</span>
+        )}
+        <button
+          type="button"
+          onClick={toggleFullWidth}
+          className={`flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium transition-colors ${
+            fullWidth
+              ? 'bg-primary/15 text-primary'
+              : 'text-muted-foreground hover:bg-secondary hover:text-foreground'
+          }`}
+        >
+          <RiExpandWidthLine className="size-3" />
+          تمام‌عرض
+        </button>
+      </div>
+    </div>
+  );
 
   // Compute outer backdrop and inner container classes based on Notion view mode
   // The desktop window draws its own 40px titlebar. Starting the overlay below
@@ -1687,6 +1849,12 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
           >
             <RiLink className="size-3.5 text-muted-foreground" />
             <span>کپی لینک</span>
+          </DropdownMenuItem>
+
+          <DropdownMenuItem className={noteMenuItemClass} onClick={toggleFullWidth}>
+            <RiExpandWidthLine className="size-3.5 text-muted-foreground" />
+            <span className="flex-1">تمام‌عرض</span>
+            {fullWidth && <RiCheckLine className="size-3.5 text-primary" />}
           </DropdownMenuItem>
 
           <DropdownMenuSeparator className={noteMenuSeparatorClass} />
@@ -1813,6 +1981,7 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
                 ))}
               </div>
             </div>
+            {widthControlSection}
           </PopoverContent>
         </Popover>
 
@@ -1928,18 +2097,116 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
     </div>
   );
 
-  if (inlineMode) {
+  // Regular notes always render inline (peek, page or zen); the portal branch
+  // below is kept only for the template editor.
+  if (inlineMode || !isTemplateMode) {
     const isPeek = inlineMode === 'peek';
     const showBackdrop = !isPeek && hasBackground;
+    const noteScaleStyle = {
+      ['--note-font-scale' as string]: String(noteZoom / 100),
+    } as React.CSSProperties;
     const pillButtonClass = showBackdrop
       ? 'flex size-7 items-center justify-center rounded-full border border-border/40 bg-background/90 text-foreground shadow-sm backdrop-blur-md transition-colors hover:bg-background'
-      : isPeek && hasCover
-      ? 'flex size-7 items-center justify-center rounded-full bg-white/90 text-zinc-800 shadow-sm backdrop-blur-sm transition-transform hover:scale-105 hover:bg-white'
       : 'flex size-7 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground';
+
+    const displayModeButtons = onChangeDisplayMode ? (
+      <div className="flex items-center gap-0.5 rounded-full border border-border/50 p-0.5">
+        {!isPeek && (
+          <button
+            type="button"
+            onClick={() => onChangeDisplayMode('peek')}
+            title="نمای کنار (دوستونه)"
+            aria-label="نمای کنار (دوستونه)"
+            className={pillButtonClass}
+          >
+            <RiLayoutColumnLine className="size-4" />
+          </button>
+        )}
+        {!isPeek && !isZen && (
+          <button
+            type="button"
+            onClick={() => onChangeDisplayMode('page')}
+            title="نمای صفحه کامل"
+            aria-label="نمای صفحه کامل"
+            className={pillButtonClass}
+          >
+            <RiExpandDiagonalLine className="size-3.5" />
+          </button>
+        )}
+        {isZen ? (
+          <button
+            type="button"
+            onClick={() => onChangeDisplayMode('page')}
+            title="خروج از حالت تمرکز"
+            aria-label="خروج از حالت تمرکز"
+            className={pillButtonClass}
+          >
+            <RiFullscreenExitLine className="size-4" />
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => onChangeDisplayMode('zen')}
+            title="حالت تمرکز (تمام صفحه)"
+            aria-label="حالت تمرکز (تمام صفحه)"
+            className={pillButtonClass}
+          >
+            <RiFullscreenLine className="size-4" />
+          </button>
+        )}
+      </div>
+    ) : onExpandToPage ? (
+      <button
+        type="button"
+        onClick={onExpandToPage}
+        title="باز کردن تمام‌صفحه"
+        aria-label="باز کردن تمام‌صفحه"
+        className={pillButtonClass}
+      >
+        <RiExpandDiagonalLine className="size-3.5" />
+      </button>
+    ) : null;
+
+    const outlineControl =
+      outline.length > 0 ? (
+        <Popover open={outlineOpen} onOpenChange={setOutlineOpen}>
+          <PopoverTrigger asChild>
+            <button
+              type="button"
+              className={pillButtonClass}
+              title="فهرست مطالب"
+              aria-label="فهرست مطالب"
+            >
+              <RiListUnordered className="size-4" />
+            </button>
+          </PopoverTrigger>
+          <PopoverContent
+            align="end"
+            sideOffset={6}
+            className="w-64 rounded-xl border border-border/70 bg-popover p-1.5 font-sans text-foreground"
+            style={{ zIndex: overlayZ + 6 }}
+          >
+            <p className="px-1.5 pb-1 text-[10.5px] text-muted-foreground">در این سند</p>
+            <div className="max-h-[46vh] overflow-y-auto">
+              {outline.map((entry, index) => (
+                <button
+                  key={`${entry.id}-${index}`}
+                  type="button"
+                  onClick={() => jumpToOutline(entry)}
+                  className="flex w-full items-center rounded-md py-1 pe-1.5 text-right text-[12px] text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+                  style={{ paddingInlineStart: `${4 + (entry.level - 1) * 12}px` }}
+                >
+                  <span className="truncate">{entry.text}</span>
+                </button>
+              ))}
+            </div>
+          </PopoverContent>
+        </Popover>
+      ) : null;
 
     const moreMenuTrigger = (
       <div className="relative flex items-center">
-        <DropdownMenu>
+        <DropdownMenu open={moreMenuOpen} onOpenChange={setMoreMenuOpen}>
           <DropdownMenuTrigger asChild>
             <button
               type="button"
@@ -1980,6 +2247,7 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
             <DropdownMenuItem
               className={noteMenuItemClass}
               onSelect={() => {
+                setMoreMenuOpen(false);
                 window.setTimeout(() => setCoverPickerOpen(true), 20);
               }}
             >
@@ -1997,6 +2265,7 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
             <DropdownMenuItem
               className={noteMenuItemClass}
               onSelect={() => {
+                setMoreMenuOpen(false);
                 window.setTimeout(() => setBackgroundPickerOpen(true), 20);
               }}
             >
@@ -2010,6 +2279,12 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
                 <span>حذف پس‌زمینه</span>
               </DropdownMenuItem>
             )}
+
+            <DropdownMenuItem className={noteMenuItemClass} onClick={toggleFullWidth}>
+              <RiExpandWidthLine className="size-3.5 text-muted-foreground" />
+              <span className="flex-1">تمام‌عرض</span>
+              {fullWidth && <RiCheckLine className="size-3.5 text-primary" />}
+            </DropdownMenuItem>
 
             <DropdownMenuSeparator className={noteMenuSeparatorClass} />
 
@@ -2399,12 +2674,12 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
+                focusEditorBody();
               }
             }}
+            style={{ fontSize: `calc(${isPeek ? 20 : 27}px * var(--note-font-scale, 1))` }}
             placeholder="بدون عنوان"
-            className={`focus-quiet min-w-0 flex-1 resize-none overflow-hidden break-words bg-transparent font-bold leading-[1.3] text-foreground outline-none transition placeholder:font-semibold placeholder:text-muted-foreground/35 [overflow-wrap:anywhere] ${
-              isPeek ? 'text-[20px]' : 'text-[26px] sm:text-[30px]'
-            }`}
+            className="focus-quiet min-w-0 flex-1 resize-none overflow-hidden break-words bg-transparent font-bold leading-[1.3] text-foreground outline-none transition placeholder:font-semibold placeholder:text-muted-foreground/35 [overflow-wrap:anywhere]"
             dir="rtl"
           />
         </div>
@@ -2501,6 +2776,7 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
                 scheduleSave(400, { bodyJson: json });
               }}
               onTagMention={handleInlineTagMention}
+              flushRef={editorFlushRef}
               placeholder="متن یادداشت را بنویسید یا / را برای دستورات تایپ کنید..."
               editable
               minHeight="240px"
@@ -2527,48 +2803,24 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
 
         {isPeek ? (
           <>
-            {hasCover ? (
-              <div
-                className={`group/cover relative mx-3 mt-3 h-36 shrink-0 overflow-hidden rounded-xl ${coverClassName}`}
-                style={coverStyle}
-              >
-                <div className="absolute end-2.5 top-2.5 z-10 flex items-center gap-1.5">
-                  {onExpandToPage && (
-                    <button
-                      type="button"
-                      onClick={onExpandToPage}
-                      title="باز کردن تمام‌صفحه"
-                      aria-label="باز کردن تمام‌صفحه"
-                      className={pillButtonClass}
-                    >
-                      <RiExpandDiagonalLine className="size-3.5" />
-                    </button>
-                  )}
-                  {moreMenuTrigger}
-                  <button
-                    type="button"
-                    onClick={handleClose}
-                    title="بستن"
-                    aria-label="بستن"
-                    className={pillButtonClass}
-                  >
-                    <RiCloseLine className="size-4" />
-                  </button>
-                </div>
+            <header className="relative z-10 flex h-12 shrink-0 items-center justify-between gap-2 border-b border-border/40 px-3">
+              <div className="flex min-w-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleClose}
+                  title="بستن"
+                  aria-label="بستن"
+                  className={pillButtonClass}
+                >
+                  <RiArrowRightSLine className="size-[18px]" />
+                </button>
+                <span className="min-w-0 truncate text-[12px] font-medium text-muted-foreground">
+                  {shownTitle.trim() || 'بدون عنوان'}
+                </span>
               </div>
-            ) : (
-              <div className="flex shrink-0 items-center justify-end gap-1.5 px-3 pb-1 pt-3">
-                {onExpandToPage && (
-                  <button
-                    type="button"
-                    onClick={onExpandToPage}
-                    title="باز کردن تمام‌صفحه"
-                    aria-label="باز کردن تمام‌صفحه"
-                    className={pillButtonClass}
-                  >
-                    <RiExpandDiagonalLine className="size-3.5" />
-                  </button>
-                )}
+              <div className="flex shrink-0 items-center gap-1">
+                {displayModeButtons}
+                {outlineControl}
                 {moreMenuTrigger}
                 <button
                   type="button"
@@ -2580,10 +2832,39 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
                   <RiCloseLine className="size-4" />
                 </button>
               </div>
-            )}
+            </header>
 
-            <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-10 pt-3">
-              {titleAndEditor}
+            {/* One scroller for cover, title, properties and body — always. */}
+            <div
+              className="note-document-scroller relative z-10 min-h-0 flex-1 overflow-y-auto px-4 pb-24 pt-3"
+              style={noteScaleStyle}
+            >
+              <div className="mx-auto w-full" style={documentWidthStyle}>
+                {hasCover && (
+                  <div
+                    className={`group/cover relative mb-4 h-36 shrink-0 overflow-hidden rounded-xl ${coverClassName}`}
+                    style={coverStyle}
+                  >
+                    <div className="absolute bottom-2.5 end-2.5 flex items-center gap-1 rounded-lg bg-black/45 p-0.5 opacity-0 backdrop-blur-md transition-opacity focus-within:opacity-100 group-hover/cover:opacity-100">
+                      <button
+                        type="button"
+                        onClick={() => setCoverPickerOpen(true)}
+                        className="rounded-md px-2.5 py-1 text-[11px] font-medium text-white transition-colors hover:bg-white/15"
+                      >
+                        تغییر کاور
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleRemoveCover}
+                        className="rounded-md px-2 py-1 text-[11px] text-white/90 transition-colors hover:bg-white/15"
+                      >
+                        حذف
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {titleAndEditor}
+              </div>
             </div>
           </>
         ) : (
@@ -2650,6 +2931,7 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
               </nav>
 
               <div className="flex shrink-0 items-center gap-1.5">
+                {displayModeButtons}
                 <button
                   type="button"
                   onClick={handleTogglePin}
@@ -2698,8 +2980,20 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
                       onChange={(e) => changeZoom(Number(e.target.value))}
                       className="mt-2 w-full accent-foreground"
                     />
+                    {widthControlSection}
                   </PopoverContent>
                 </Popover>
+
+                {outlineControl}
+                <button
+                  type="button"
+                  onClick={() => void printNoteAsPdf(note)}
+                  className={pillButtonClass}
+                  title="خروجی PDF"
+                  aria-label="خروجی PDF"
+                >
+                  <RiPrinterLine className="size-4" />
+                </button>
 
                 {moreMenuTrigger}
 
@@ -2715,18 +3009,20 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
               </div>
             </header>
 
-            {/* Scrollable Document Viewport */}
+            {/* Scrollable Document Viewport: cover, title, properties and body
+                are siblings in this one scroller, in every mode. */}
             <div
-              className={`relative z-10 min-h-0 flex-1 overflow-y-auto ${
+              className={`note-document-scroller relative z-10 min-h-0 flex-1 overflow-y-auto ${
                 showBackdrop ? 'px-3 pt-1 sm:px-6' : ''
               }`}
-              style={{ zoom: noteZoom / 100 }}
+              style={noteScaleStyle}
             >
               <div
+                style={documentWidthStyle}
                 className={
                   showBackdrop
-                    ? 'mx-auto min-h-full w-full max-w-[800px] rounded-t-2xl border-x border-t border-border/50 bg-background px-5 pb-20 pt-5 shadow-2xl sm:px-9 sm:pt-6'
-                    : 'mx-auto w-full max-w-[800px] px-5 pb-20 pt-2 sm:px-9'
+                    ? 'mx-auto min-h-full w-full rounded-t-2xl border-x border-t border-border/50 bg-background px-5 pb-20 pt-5 shadow-2xl sm:px-9 sm:pt-6'
+                    : 'mx-auto w-full px-5 pb-20 pt-2 sm:px-9'
                 }
               >
                 {hasCover && (
@@ -2924,7 +3220,10 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
             style={{ zoom: noteZoom / 100 }}
           >
             {/* Title block */}
-            <div className={`shrink-0 ${contentColumnClass}`}>
+            <div
+              className={`shrink-0 ${contentColumnClass}`}
+              style={viewMode === 'fullscreen' ? documentWidthStyle : undefined}
+            >
               {(!noteIcon || !hasCover) && (
                 <div className="-ms-1.5 mb-1 flex flex-wrap items-center gap-0.5">
                   {!noteIcon && (
@@ -2996,7 +3295,7 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault();
-                    handleClose();
+                    focusEditorBody();
                   }
                 }}
                 placeholder="بدون عنوان"
@@ -3062,7 +3361,10 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
                 contents are narrowed/centred, so the scrollbar sits at the far
                 left edge of the browser instead of beside the text. */}
             <div className="mt-1 min-h-[200px] flex-1 overflow-y-auto pb-8">
-              <div className={contentColumnClass}>
+              <div
+                className={contentColumnClass}
+                style={viewMode === 'fullscreen' ? documentWidthStyle : undefined}
+              >
               {/* A new note starts empty; the template is offered here, inside
                   the note, instead of in a dialog before it opens. */}
               {!isTemplateMode && !shownTitle.trim() && !shownDescription.trim() && (

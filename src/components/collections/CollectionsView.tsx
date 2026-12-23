@@ -6,6 +6,7 @@ import {
   PROPERTY_TYPE_LABELS,
   SUMMARY_MODE_LABELS,
   computePropertySummary,
+  exportCollectionToCsv,
   useCollections,
   type CollectionEntry,
   type CollectionItem,
@@ -40,6 +41,7 @@ import {
   RiCheckboxLine,
   RiCloseLine,
   RiDeleteBinLine,
+  RiDownload2Line,
   RiExternalLinkLine,
   RiFileTextLine,
   RiFilter3Line,
@@ -829,11 +831,27 @@ export const CollectionsView: React.FC = () => {
                 <span>جدول</span>
               </span>
             </div>
-            {summaryLine && (
-              <span className="text-[11.5px] tabular-nums text-muted-foreground">
-                Σ {summaryLine}
-              </span>
-            )}
+            <div className="flex items-center gap-2">
+              {summaryLine && (
+                <span className="text-[11.5px] tabular-nums text-muted-foreground">
+                  Σ {summaryLine}
+                </span>
+              )}
+              {activeCollection.entries.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    exportCollectionToCsv(activeCollection);
+                    toast.success('فایل CSV آمادهٔ دانلود شد.');
+                  }}
+                  title="خروجی اکسل (CSV)"
+                  className="inline-flex items-center gap-1 rounded-lg border border-border/65 bg-secondary/50 px-2.5 py-1 text-[11.5px] font-medium text-foreground transition-colors hover:bg-secondary cursor-pointer"
+                >
+                  <RiDownload2Line className="size-3.5" />
+                  <span>خروجی CSV</span>
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Empty entries or Table */}
@@ -1095,8 +1113,8 @@ export const CollectionsView: React.FC = () => {
         {collections.length === 0 ? (
           <div className="flex flex-1 flex-col items-center justify-center py-16 text-center">
             <p className="max-w-md text-[13px] leading-relaxed text-muted-foreground">
-              هنوز مجموعه‌ای نساخته‌اید. اشتراک‌ها، گارانتی‌ها، مدارک، کتاب‌ها و هر چیزی که
-              ستون‌ها و ویژگی‌های خاص خودش را دارد اینجا منظم نگه دارید.
+              هنوز مجموعه‌ای نساخته‌ای. اشتراک‌ها، گارانتی‌ها، مدارک، کتاب‌ها و هر چیزی که
+              ستون‌ها و ویژگی‌های خاص خودش را دارد اینجا منظم نگه دار.
             </p>
             <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
               <button

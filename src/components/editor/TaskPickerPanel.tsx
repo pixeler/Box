@@ -105,26 +105,26 @@ export const TaskPickerPanel: React.FC<TaskPickerPanelProps> = ({
     const presets: TaskGroupPreset[] = [
       {
         key: 'today',
-        label: 'تسک‌های امروز',
+        label: 'کارهای امروز',
         Icon: RiSunLine,
         tasks: buckets.today,
         addDueDate: buckets.todayKey,
       },
       {
         key: 'tomorrow',
-        label: 'تسک‌های فردا',
+        label: 'کارهای فردا',
         Icon: RiCalendarEventLine,
         tasks: buckets.tomorrow,
       },
       {
         key: 'overdue',
-        label: 'تسک‌های عقب‌افتاده',
+        label: 'کارهای عقب‌افتاده',
         Icon: RiAlarmWarningLine,
         tasks: buckets.overdue,
       },
       {
         key: 'future',
-        label: 'تسک‌های آینده',
+        label: 'کارهای آینده',
         Icon: RiCalendarScheduleLine,
         tasks: buckets.future,
         addDueDate: addJalaliDays(buckets.todayKey, 7),
@@ -295,7 +295,7 @@ export const TaskPickerPanel: React.FC<TaskPickerPanelProps> = ({
       <div className="flex items-center justify-between gap-2 border-b border-border/50 px-3 py-2">
         <div className="flex min-w-0 items-center gap-1.5 text-[11.5px] font-semibold text-muted-foreground">
           <RiTaskLine className="size-4 shrink-0" />
-          <span className="truncate">افزودن تسک به یادداشت</span>
+          <span className="truncate">افزودن کار به یادداشت</span>
         </div>
         <button
           type="button"
@@ -315,7 +315,7 @@ export const TaskPickerPanel: React.FC<TaskPickerPanelProps> = ({
             ref={inputRef}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="جستجوی تسک…"
+            placeholder="جستجوی کار…"
             className="w-full bg-transparent py-1.5 text-[12px] text-foreground outline-none placeholder:text-muted-foreground/70"
           />
         </div>
@@ -325,20 +325,20 @@ export const TaskPickerPanel: React.FC<TaskPickerPanelProps> = ({
         {loading && (
           <div className="flex items-center justify-center gap-2 py-6 text-[11.5px] text-muted-foreground">
             <RiLoader4Line className="size-3.5 animate-spin" />
-            در حال بارگذاری تسک‌ها...
+            در حال بارگذاری کارها...
           </div>
         )}
 
 
         {!loading && tasks.length === 0 && (
           <div className="px-2 py-6 text-center text-[11.5px] leading-6 text-muted-foreground">
-            هنوز تسکی نساخته‌اید
+            هنوز کاری نساخته‌ای
           </div>
         )}
 
         {!loading && tasks.length > 0 && filtered.length === 0 && (
           <div className="px-2 py-6 text-center text-[11.5px] leading-6 text-muted-foreground">
-            تسکی با این عنوان پیدا نشد
+            کاری با این عنوان پیدا نشد
           </div>
         )}
 
@@ -369,7 +369,7 @@ export const TaskPickerPanel: React.FC<TaskPickerPanelProps> = ({
                       <RiPlayListAddLine className="size-3.5" />
                     </span>
                     <span className="min-w-0 flex-1 truncate text-[12px] text-foreground">
-                      لیست تسک جدید
+                      لیست کار جدید
                     </span>
                     <span className="shrink-0 text-[10px] text-muted-foreground">داخل یادداشت</span>
                   </button>
