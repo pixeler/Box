@@ -7,6 +7,14 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Added
+- **OpenCode** and **OpenCode Go** in the assistant's provider list. The base
+  URL is fixed, the model defaults to `deepseek-v4.1-flash`, and only the API
+  key is needed. OpenCode Go requests carry its required session header and
+  read the model list from `/inference/go/v1/models`. A new thinking-level
+  control (low/high/max) covers the models that expose `reasoning_effort`, with
+  OpenCode defaulting to max.
+
 ### Changed
 - **Font settings**: the app font is now Dana or Estedad, and the real Estedad
   variable font ships with the app (contributed by @JooyanDevs in #2). Darvish

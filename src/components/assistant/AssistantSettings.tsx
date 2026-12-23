@@ -159,7 +159,7 @@ export const AssistantSettings: React.FC<AssistantSettingsProps> = ({ onSaved, s
         <div className="flex items-start gap-2.5 rounded-[10px] border border-border/70 bg-secondary/35 p-3 text-[11.5px] leading-relaxed text-muted-foreground">
           <RiShieldCheckLine className="mt-0.5 size-4 shrink-0 text-emerald-400" />
           <p>
-            کلید فقط روی همین دستگاه ذخیره می‌شود و درخواست‌ها مستقیم به سرویس مدل می‌روند.{' '}
+            کلید فقط روی همین دستگاه ذخیره می‌شود و درخواست‌ها از طریق همین برنامه به سرویس مدل می‌روند.{' '}
             {preset.keyUrl && (
               <a
                 className="inline-flex items-center gap-0.5 font-medium text-foreground underline decoration-foreground/30 underline-offset-2 hover:decoration-foreground"
@@ -277,18 +277,57 @@ export const AssistantSettings: React.FC<AssistantSettingsProps> = ({ onSaved, s
             />
           </label>
 
-          <label className="block space-y-1.5">
-            <span className={labelClass}>آدرس پایه (Base URL)</span>
-            <input
-              value={config.baseUrl}
-              onChange={(event) => update('baseUrl', event.target.value)}
-              dir="ltr"
-              placeholder="https://generativelanguage.googleapis.com/v1beta/openai"
-              spellCheck={false}
-              className={cn(fieldClass, 'font-mono text-[11px]')}
-            />
-          </label>
+          {preset.fixedBaseUrl ? (
+            <p className="text-[10.5px] leading-relaxed text-subtle">
+              آدرس پایه خودکار تنظیم می‌شود؛ فقط کلید و نام مدل را وارد کن.
+            </p>
+          ) : (
+            <label className="block space-y-1.5">
+              <span className={labelClass}>آدرس پایه (Base URL)</span>
+              <input
+                value={config.baseUrl}
+                onChange={(event) => update('baseUrl', event.target.value)}
+                dir="ltr"
+                placeholder="https://generativelanguage.googleapis.com/v1beta/openai"
+                spellCheck={false}
+                className={cn(fieldClass, 'font-mono text-[11px]')}
+              />
+            </label>
+          )}
         </div>
+
+        {/opencode\.ai/i.test(config.baseUrl) && (
+          <div className="space-y-1.5">
+            <span className={labelClass}>سطح تفکر</span>
+            <div className="grid grid-cols-3 gap-1.5">
+              {(
+                [
+                  ['low', 'کم'],
+                  ['high', 'زیاد'],
+                  ['max', 'حداکثر'],
+                ] as const
+              ).map(([value, label]) => {
+                const active = (config.reasoningEffort ?? 'max') === value;
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => update('reasoningEffort', value)}
+                    className={cn(
+                      'flex h-8 items-center justify-center rounded-[7px] border px-2 text-[11.5px] font-medium transition-colors',
+                      active
+                        ? 'border-border bg-secondary text-foreground'
+                        : 'border-border/50 bg-background/35 text-muted-foreground hover:bg-secondary/50 hover:text-foreground'
+                    )}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center gap-1.5 pt-1">
           <button

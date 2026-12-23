@@ -39,6 +39,40 @@ const openAiRoot = (baseUrl: string): string => {
   return base;
 };
 
+/** Go requires a stable session id; one per page is enough to reuse its cache. */
+const OPEN_CODE_SESSION =
+  typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+const isOpenCode = (target: string): boolean => {
+  try {
+    return new URL(target).hostname === 'opencode.ai';
+  } catch {
+    return false;
+  }
+};
+
+const authHeaders = (config: AiConfig, target: string): Record<string, string> => {
+  const headers: Record<string, string> = { Authorization: `Bearer ${config.apiKey}` };
+  if (isOpenCode(target)) {
+    headers['x-opencode-session'] = OPEN_CODE_SESSION;
+  }
+  return headers;
+};
+
+/** OpenCode serves its model inventory outside the chat-completions base. */
+const modelsTarget = (baseUrl: string): string => {
+  const base = baseUrl.replace(/\/+$/, '');
+  if (base === 'https://opencode.ai/inference/go/openai/v1') {
+    return 'https://opencode.ai/inference/go/v1/models';
+  }
+  if (base === 'https://opencode.ai/inference/openai/v1') {
+    return 'https://opencode.ai/inference/v1/models';
+  }
+  return `${openAiRoot(base)}/models`;
+};
+
 const endpoint = (config: AiConfig): string => `${openAiRoot(config.baseUrl)}/chat/completions`;
 
 /**
@@ -46,10 +80,11 @@ const endpoint = (config: AiConfig): string => `${openAiRoot(config.baseUrl)}/ch
  * Nothing is guessed here: an error or an empty list is shown as-is.
  */
 export async function listModels(config: AiConfig, signal?: AbortSignal): Promise<string[]> {
+  const target = modelsTarget(config.baseUrl);
   let response: Response;
   try {
-    response = await fetch(`${openAiRoot(config.baseUrl)}/models`, {
-      headers: { Authorization: `Bearer ${config.apiKey}` },
+    response = await fetch(target, {
+      headers: authHeaders(config, target),
       signal,
     });
   } catch (error) {
@@ -86,15 +121,20 @@ async function post(
   body: Record<string, unknown>,
   signal?: AbortSignal
 ): Promise<CompletionPayload> {
+  const target = endpoint(config);
+  const requestBody =
+    config.reasoningEffort && isOpenCode(target)
+      ? { ...body, reasoning_effort: config.reasoningEffort }
+      : body;
   let response: Response;
   try {
-    response = await fetch(endpoint(config), {
+    response = await fetch(target, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${config.apiKey}`,
+        ...authHeaders(config, target),
       },
-      body: JSON.stringify(body),
+      body: JSON.stringify(requestBody),
       signal,
     });
   } catch (error) {
@@ -149,7 +189,7 @@ export async function testAssistantConnection(config: AiConfig): Promise<string>
   const payload = await post(config, {
     model: config.model,
     messages: [{ role: 'user', content: 'فقط بنویس: آماده' }],
-    max_tokens: 32,
+    max_tokens: 512,
   });
   const reply = payload.choices?.[0]?.message?.content || '';
   return reply.trim() || 'پاسخ خالی برگشت، اما اتصال برقرار شد.';
