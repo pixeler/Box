@@ -779,7 +779,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
                 <SettingRow
                   title="فونت برنامه"
-                  description="قلم فارسی در سراسر محیط کار و یادداشت‌ها"
+                  description="قلم فارسی متن‌ها در سراسر محیط کار و یادداشت‌ها"
                   control={
                     <SegmentedControl<FontChoice>
                       value={appearance.font}
@@ -787,8 +787,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       options={[
                         { id: 'estedad', label: 'استعداد' },
                         { id: 'dana', label: 'دانا' },
-                        { id: 'darvish', label: 'درویش' },
                       ]}
+                    />
+                  }
+                />
+
+                <SettingRow
+                  title="تایتل‌ها با فونت درویش"
+                  description="سرتیترها و عنوان صفحه‌ها با درویش نوشته شوند؛ متن بدنه با فونت بالا می‌ماند"
+                  control={
+                    <SettingsSwitch
+                      checked={appearance.darvishTitles}
+                      onChange={(darvishTitles) => updateAppearance({ darvishTitles })}
+                      label="تایتل‌ها با فونت درویش"
                     />
                   }
                 />

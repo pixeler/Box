@@ -8,6 +8,10 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 ## [Unreleased]
 
 ### Changed
+- **Font settings**: the app font is now Dana or Estedad, and the real Estedad
+  variable font ships with the app (contributed by @JooyanDevs in #2). Darvish
+  is no longer a whole-app font; a new checkbox, *تایتل‌ها با فونت درویش*, uses
+  it for headings and page titles only.
 - **Messages**: a failure now shows a red toast with its own icon instead of a
   green check, and the toast is a live region, so a screen reader reads it.
 - **Error card**: a failed on-demand screen now says that a part of the app did
