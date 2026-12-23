@@ -103,6 +103,10 @@ import {
 
 export type NotionViewMode = 'side-peek' | 'center' | 'fullscreen';
 
+const DEFAULT_NOTE_WIDTH = 840;
+const MIN_NOTE_WIDTH = 640;
+const MAX_NOTE_WIDTH = 1360;
+
 export interface NoteEditModalProps {
   note: Note | null;
   isOpen: boolean;
@@ -414,6 +418,26 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
       return false;
     }
   });
+  const [noteWidth, setNoteWidth] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem('box:note-width'));
+      if (Number.isFinite(saved) && saved >= MIN_NOTE_WIDTH && saved <= MAX_NOTE_WIDTH) return saved;
+    } catch {
+      /* Storage disabled */
+    }
+    return DEFAULT_NOTE_WIDTH;
+  });
+  const changeNoteWidth = useCallback((width: number) => {
+    const clamped = Math.min(MAX_NOTE_WIDTH, Math.max(MIN_NOTE_WIDTH, Math.round(width)));
+    setNoteWidth(clamped);
+    setFullWidth(false);
+    try {
+      localStorage.setItem('box:note-width', String(clamped));
+      localStorage.setItem('box:note-full-width', 'false');
+    } catch {
+      /* Storage disabled */
+    }
+  }, []);
   const toggleFullWidth = useCallback(() => {
     setFullWidth((prev) => {
       const next = !prev;
@@ -1665,12 +1689,67 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
     if (!focus()) window.setTimeout(focus, 80);
   };
 
+  // Scale column width with zoom (>100%) so zooming text keeps line length comfortable instead of cramping lines.
+  const effectiveNoteMaxWidth = fullWidth
+    ? undefined
+    : Math.round(noteWidth * Math.max(1, noteZoom / 100));
+  const documentWidthStyle: React.CSSProperties | undefined = effectiveNoteMaxWidth
+    ? { maxWidth: `${effectiveNoteMaxWidth}px` }
+    : undefined;
+
   // Shared column for the title and the editor body: centred and a little
   // wider in full screen, plain padded content in the windowed modes.
   const contentColumnClass =
     viewMode === 'fullscreen'
-      ? `mx-auto w-full px-5 pt-6 sm:px-12 sm:pt-8 ${fullWidth ? '' : 'max-w-[900px]'}`
+      ? 'mx-auto w-full px-5 pt-6 sm:px-12 sm:pt-8'
       : 'px-5 sm:px-12';
+
+  const widthControlSection = (
+    <div className="mt-3 border-t border-border/60 pt-2.5">
+      <div className="flex items-center justify-between text-[11.5px] text-muted-foreground">
+        <span>عرض صفحه</span>
+        <span className="font-medium text-foreground">
+          {fullWidth ? 'تمام‌عرض' : `${toPersianDigits(noteWidth)}px`}
+        </span>
+      </div>
+      <input
+        type="range"
+        min={MIN_NOTE_WIDTH}
+        max={MAX_NOTE_WIDTH}
+        step={40}
+        value={fullWidth ? MAX_NOTE_WIDTH : noteWidth}
+        onChange={(e) => changeNoteWidth(Number(e.target.value))}
+        aria-label="عرض صفحه یادداشت"
+        className="mt-2 w-full accent-foreground"
+      />
+      <div className="mt-1.5 flex items-center justify-between gap-1">
+        {noteWidth !== DEFAULT_NOTE_WIDTH || fullWidth ? (
+          <button
+            type="button"
+            onClick={() => changeNoteWidth(DEFAULT_NOTE_WIDTH)}
+            className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+          >
+            <RiRefreshLine className="size-3" />
+            پیش‌فرض
+          </button>
+        ) : (
+          <span className="text-[11px] text-muted-foreground/60">استاندارد</span>
+        )}
+        <button
+          type="button"
+          onClick={toggleFullWidth}
+          className={`flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium transition-colors ${
+            fullWidth
+              ? 'bg-primary/15 text-primary'
+              : 'text-muted-foreground hover:bg-secondary hover:text-foreground'
+          }`}
+        >
+          <RiExpandWidthLine className="size-3" />
+          تمام‌عرض
+        </button>
+      </div>
+    </div>
+  );
 
   // Compute outer backdrop and inner container classes based on Notion view mode
   // The desktop window draws its own 40px titlebar. Starting the overlay below
@@ -1902,6 +1981,7 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
                 ))}
               </div>
             </div>
+            {widthControlSection}
           </PopoverContent>
         </Popover>
 
@@ -2759,7 +2839,7 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
               className="note-document-scroller relative z-10 min-h-0 flex-1 overflow-y-auto px-4 pb-24 pt-3"
               style={noteScaleStyle}
             >
-              <div className={fullWidth ? 'mx-auto w-full' : 'mx-auto w-full max-w-[800px]'}>
+              <div className="mx-auto w-full" style={documentWidthStyle}>
                 {hasCover && (
                   <div
                     className={`group/cover relative mb-4 h-36 shrink-0 overflow-hidden rounded-xl ${coverClassName}`}
@@ -2900,6 +2980,7 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
                       onChange={(e) => changeZoom(Number(e.target.value))}
                       className="mt-2 w-full accent-foreground"
                     />
+                    {widthControlSection}
                   </PopoverContent>
                 </Popover>
 
@@ -2937,10 +3018,11 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
               style={noteScaleStyle}
             >
               <div
+                style={documentWidthStyle}
                 className={
                   showBackdrop
-                    ? `mx-auto min-h-full w-full ${fullWidth ? '' : 'max-w-[800px]'} rounded-t-2xl border-x border-t border-border/50 bg-background px-5 pb-20 pt-5 shadow-2xl sm:px-9 sm:pt-6`
-                    : `mx-auto w-full ${fullWidth ? '' : 'max-w-[800px]'} px-5 pb-20 pt-2 sm:px-9`
+                    ? 'mx-auto min-h-full w-full rounded-t-2xl border-x border-t border-border/50 bg-background px-5 pb-20 pt-5 shadow-2xl sm:px-9 sm:pt-6'
+                    : 'mx-auto w-full px-5 pb-20 pt-2 sm:px-9'
                 }
               >
                 {hasCover && (
@@ -3138,7 +3220,10 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
             style={{ zoom: noteZoom / 100 }}
           >
             {/* Title block */}
-            <div className={`shrink-0 ${contentColumnClass}`}>
+            <div
+              className={`shrink-0 ${contentColumnClass}`}
+              style={viewMode === 'fullscreen' ? documentWidthStyle : undefined}
+            >
               {(!noteIcon || !hasCover) && (
                 <div className="-ms-1.5 mb-1 flex flex-wrap items-center gap-0.5">
                   {!noteIcon && (
@@ -3276,7 +3361,10 @@ export const NoteEditModal: React.FC<NoteEditModalProps> = ({
                 contents are narrowed/centred, so the scrollbar sits at the far
                 left edge of the browser instead of beside the text. */}
             <div className="mt-1 min-h-[200px] flex-1 overflow-y-auto pb-8">
-              <div className={contentColumnClass}>
+              <div
+                className={contentColumnClass}
+                style={viewMode === 'fullscreen' ? documentWidthStyle : undefined}
+              >
               {/* A new note starts empty; the template is offered here, inside
                   the note, instead of in a dialog before it opens. */}
               {!isTemplateMode && !shownTitle.trim() && !shownDescription.trim() && (
