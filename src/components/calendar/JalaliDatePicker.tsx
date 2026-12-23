@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { getOverlayPortalTarget } from '@/lib/overlay';
+import { getOverlayPortalTarget } from '@/lib/overlayLayer';
 import {
   PERSIAN_MONTH_NAMES,
   PERSIAN_FULL_WEEKDAY_NAMES,
@@ -368,19 +368,20 @@ export const JalaliDatePicker: React.FC<JalaliDatePickerProps> = ({
 
   const popoverStyle = isPopover ? getPickerPopoverStyle(anchorRect, 400, true) : null;
 
+  const overlayTarget = getOverlayPortalTarget();
   const portalTarget = isPopover
     ? typeof document !== 'undefined'
       ? document.body
       : null
-    : getOverlayPortalTarget();
+    : overlayTarget ?? (typeof document !== 'undefined' ? document.body : null);
   if (!portalTarget) return null;
 
   return createPortal(
     <div
       className={
         isPopover
-          ? 'fixed inset-0 z-[220]'
-          : `absolute inset-0 z-[80] flex flex-col justify-end bg-black/70 backdrop-blur-xs select-none ${
+          ? 'fixed inset-0 z-[240]'
+          : `${overlayTarget ? 'absolute' : 'fixed'} inset-0 z-[240] flex flex-col justify-end bg-black/70 backdrop-blur-xs select-none ${
               isClosing ? 'animate-backdrop-out' : 'animate-backdrop-in'
             }`
       }
@@ -706,7 +707,7 @@ export const JalaliDatePicker: React.FC<JalaliDatePickerProps> = ({
                 <div className="flex items-center justify-between pt-2 border-t border-border/50">
                   <div>
                     <p className="text-xs font-semibold text-foreground">تعیین مدت زمان</p>
-                    <p className="text-[10.5px] text-muted-foreground">مشخص کردن طول مدت تسک یا رویداد</p>
+                    <p className="text-[10.5px] text-muted-foreground">مشخص کردن طول مدت کار یا رویداد</p>
                   </div>
 
                   <Switch

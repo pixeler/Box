@@ -1,4 +1,5 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { hasSampleWorkspace, clearSampleWorkspace } from '@/lib/seed';
 import {
   taskRepo,
   noteRepo,
@@ -20,11 +21,13 @@ import { syncManager } from '@/lib/sync';
 import {
   DARK_THEMES,
   LIGHT_THEMES,
+  THEMES,
   isDarkMode,
   type ThemeId,
 } from '@/lib/theme';
 import {
   DEFAULT_SIDEBAR_CONFIG,
+  PRIMARY_COLORS,
   useAppearance,
   useGeneralPrefs,
   useSidebarConfig,
@@ -279,8 +282,6 @@ const SurfacePreviewCard: React.FC<{
 export const SettingsView: React.FC<SettingsViewProps> = ({
   currentTheme = 'gravity-dark',
   onThemeChange,
-  enableDaySections = false,
-  onEnableDaySectionsChange,
   dailyTaskGoal = 5,
   onDailyTaskGoalChange,
   onOpenAuthModal,
@@ -296,8 +297,35 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [busyBackup, setBusyBackup] = useState(false);
   const [syncingNow, setSyncingNow] = useState(false);
   const [busyDemo, setBusyDemo] = useState(false);
+  const [hasSample, setHasSample] = useState(false);
+  const [clearingSample, setClearingSample] = useState(false);
   const demoActive = isDemoMode();
   const backupInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void hasSampleWorkspace().then((found) => {
+      if (!cancelled) setHasSample(found);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleClearSample = async () => {
+    setClearingSample(true);
+    try {
+      const removed = await clearSampleWorkspace();
+      setHasSample(false);
+      toast.success(
+        removed > 0
+          ? `${toPersianDigits(removed)} مورد از داده‌های نمونه پاک شد.`
+          : 'دادهٔ نمونه‌ای یافت نشد.'
+      );
+    } finally {
+      setClearingSample(false);
+    }
+  };
 
   const mainIsDark = appearance.surface === 'dark' || appearance.surface === 'light-sidebar';
   const relevantThemes = mainIsDark ? DARK_THEMES : LIGHT_THEMES;
@@ -314,10 +342,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     () => [
       { id: 'tasks', label: 'امروز', desc: 'نمای متمرکز امروز و برنامه روزانه' },
       { id: 'upcoming', label: 'پیش‌رو (Upcoming)', desc: 'نمای ستونی چندروزه با کشیدن و رها کردن' },
+      { id: 'habits', label: 'عادت‌ها (Habits)', desc: 'پیگیری عادت‌های روزانه، زنجیره (Streak) و جدول ۷/۱۴ روزه' },
       { id: 'calendar', label: 'تقویم', desc: 'نمای تقویم شمسی هفتگی، ماهانه و سالانه' },
       { id: 'notes', label: 'یادداشت‌ها', desc: 'گالری یکپارچه همه یادداشت‌ها' },
       { id: 'boxes', label: 'باکس‌ها', desc: 'درخت باکس‌ها و ویوهای سفارشی' },
       { id: 'tags', label: 'برچسب‌ها', desc: 'مدیریت و فیلتر برچسب‌ها' },
+      { id: 'views', label: 'نماهای سفارشی (Views)', desc: 'فیلتر، گروه‌بندی و چیدمان دلخواه برای درج در یادداشت‌ها' },
       { id: 'collections', label: 'مجموعه‌ها (Collections)', desc: 'جداول سفارشی مثل اشتراک‌ها، گارانتی‌ها، مدارک و هزینه‌ها' },
       { id: 'saved', label: 'ذخیره‌شده‌ها', desc: 'لینک‌ها و مطالب ذخیره برای بعد' },
       { id: 'focus', label: 'تمرکز', desc: 'تایمر پومودورو و صداهای محیطی' },
@@ -578,6 +608,41 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     />
                   }
                 />
+                <SettingRow
+                  title="نحوه باز شدن پیش‌فرض آیتم‌ها"
+                  description="انتخاب کنید کارها و یادداشت‌ها به صورت پیش‌فرض کجا باز شوند"
+                  control={
+                    <SegmentedControl<'panel' | 'fullscreen' | 'modal'>
+                      value={generalPrefs.openIn ?? 'panel'}
+                      onChange={(openIn) => updateGeneralPrefs({ openIn })}
+                      options={[
+                        { id: 'panel', label: 'پنل کناری' },
+                        { id: 'fullscreen', label: 'تمام‌صفحه' },
+                        { id: 'modal', label: 'پنجره شناور' },
+                      ]}
+                    />
+                  }
+                />
+                <SettingRow
+                  title="بایگانی خودکار انجام‌شده‌ها"
+                  description="انتقال خودکار کارهای تکمیل‌شده به بایگانی پس از مدت مشخص"
+                  control={
+                    <SegmentedControl<string>
+                      value={String(generalPrefs.autoArchiveDays ?? 0)}
+                      onChange={(v) =>
+                        updateGeneralPrefs({
+                          autoArchiveDays: Number(v) as 0 | 7 | 14 | 30,
+                        })
+                      }
+                      options={[
+                        { id: '0', label: 'خاموش' },
+                        { id: '7', label: '۷ روز' },
+                        { id: '14', label: '۱۴ روز' },
+                        { id: '30', label: '۳۰ روز' },
+                      ]}
+                    />
+                  }
+                />
               </SectionCard>
 
               <SectionCard title="زمان و تقویم">
@@ -615,7 +680,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <SectionCard title="جریان کار روزانه">
                 <SettingRow
                   title="هدف روزانه کارها"
-                  description="تعداد کارهایی که برای تکمیل روز در نظر می‌گیرید"
+                  description="تعداد کارهایی که برای تکمیل روز در نظر می‌گیری"
                   control={
                     <div className="flex items-center gap-1.5">
                       <button
@@ -639,17 +704,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   }
                 />
                 <SettingRow
-                  title="بخش‌بندی زمانی روز"
-                  description="تفکیک کارهای امروز به صبح، طول روز و عصر"
-                  control={
-                    <SettingsSwitch
-                      checked={enableDaySections}
-                      onChange={(v) => onEnableDaySectionsChange?.(v)}
-                      label="بخش‌بندی زمانی روز"
-                    />
-                  }
-                />
-                <SettingRow
                   title="نمایش کارهای باقی‌مانده از دیروز"
                   description="یادآوری کارهای انجام‌نشده روزهای قبل در بالای صفحه امروز"
                   control={
@@ -661,6 +715,39 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   }
                 />
               </SectionCard>
+
+              <SectionCard title="آشنایی و داده‌های نمونه">
+                <SettingRow
+                  title="تور خوش‌آمدگویی جعبه"
+                  description="اجرای دوبارهٔ مراحل انتخاب ظاهر، ریتم روز و شروع سریع"
+                  control={
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => window.dispatchEvent(new Event('box:open-onboarding'))}
+                    >
+                      اجرای تور شروع
+                    </Button>
+                  }
+                />
+                {hasSample && (
+                  <SettingRow
+                    title="حذف داده‌های نمونه"
+                    description="حذف یکجای کارها، یادداشت‌ها و پروژهٔ دارای برچسب «نمونه» بدون آسیب به داده‌های واقعی"
+                    control={
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={clearingSample}
+                        onClick={() => void handleClearSample()}
+                        className="border-destructive/40 text-destructive hover:bg-destructive/10"
+                      >
+                        {clearingSample ? 'در حال حذف…' : 'حذف داده‌های نمونه'}
+                      </Button>
+                    }
+                  />
+                )}
+              </SectionCard>
             </>
           )}
 
@@ -669,16 +756,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <div>
                 <h2 className="font-darvish text-[18px] font-semibold leading-7 text-foreground">ظاهر و تم</h2>
                 <p className="mt-0.5 text-[12px] leading-5 text-muted-foreground">
-                  ترکیب روشنایی سایدبار و محتوا، انتخاب تم رنگی کامل، عمق جاذبه و تایپوگرافی
+                  ابتدا حالت سایدبار و سطح را انتخاب کن تا تم‌های هماهنگ نمایش داده شوند
                 </p>
               </div>
 
+              {/* 1. Surface Mode FIRST — drives which themes appear below */}
               <div className="space-y-2.5">
                 <div className="px-0.5">
-                  <h3 className="text-[12px] font-semibold text-foreground">حالت سطح</h3>
-                  <p className="mt-0.5 text-[11px] text-muted-foreground">
-                    سایدبار و صفحه اصلی می‌توانند مستقل از هم تیره یا روشن باشند
-                  </p>
+                  <h3 className="text-[11.5px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    حالت سایدبار و سطح
+                  </h3>
                 </div>
                 <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                   <SurfacePreviewCard
@@ -712,57 +799,235 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </div>
               </div>
 
-              {/* Full theme palette selector (changes ALL colors, not just one accent) */}
+              {/* 2. Theme visual thumbnail cards filtered by active surface polarity */}
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between px-0.5">
-                  <div>
-                    <h3 className="text-[12px] font-semibold text-foreground">
-                      پالت رنگ تم ({mainIsDark ? 'تم‌های تیره' : 'تم‌های روشن'})
-                    </h3>
-                    <p className="mt-0.5 text-[11px] text-muted-foreground">
-                      تم انتخابی کل رنگ‌های پس‌زمینه، کارت‌ها، خطوط و اکسنت را هماهنگ تغییر می‌دهد
-                    </p>
-                  </div>
+                  <h3 className="text-[11.5px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    تم ({mainIsDark ? 'تیره' : 'روشن'})
+                  </h3>
                 </div>
-                <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
                   {relevantThemes.map((t) => {
                     const active = currentTheme === t.id;
                     return (
                       <button
                         key={t.id}
                         type="button"
+                        role="radio"
+                        aria-checked={active}
                         onClick={() => onThemeChange?.(t.id)}
-                        aria-pressed={active}
-                        className={cn(
-                          'flex items-center gap-2.5 rounded-xl border px-2.5 py-2 text-right transition-colors cursor-pointer',
-                          active
-                            ? 'border-ring bg-secondary/65 text-foreground'
-                            : 'border-border/60 bg-card/55 text-muted-foreground hover:border-border hover:bg-secondary/35 hover:text-foreground'
-                        )}
+                        className="group flex flex-col items-center gap-1.5 text-center cursor-pointer outline-none"
                       >
-                        <span
-                          className="relative flex size-6 shrink-0 items-center justify-center rounded-full border border-black/15"
+                        <div
+                          className={cn(
+                            'relative flex h-[60px] w-full overflow-hidden rounded-xl border-2 transition-all',
+                            active
+                              ? 'border-primary shadow-sm ring-2 ring-primary/20'
+                              : 'border-border/70 hover:border-foreground/30'
+                          )}
                           style={{ backgroundColor: t.previewColors.bg }}
                         >
-                          <span
-                            className="size-2.5 rounded-full"
-                            style={{ backgroundColor: t.previewColors.accent }}
-                          />
-                        </span>
-                        <span className="min-w-0 flex-1 truncate text-[12px] font-medium">
+                          {/* Mini sidebar */}
+                          <div
+                            className="flex w-[28%] shrink-0 flex-col gap-1.5 border-e p-1.5"
+                            style={{
+                              borderColor: t.previewColors.border,
+                              backgroundColor: t.previewColors.card,
+                            }}
+                          >
+                            <span
+                              className="size-2 rounded-full"
+                              style={{ backgroundColor: t.previewColors.accent }}
+                            />
+                            <span
+                              className="h-1 w-full rounded-full opacity-35"
+                              style={{ backgroundColor: t.previewColors.text }}
+                            />
+                            <span
+                              className="h-1 w-3/4 rounded-full opacity-20"
+                              style={{ backgroundColor: t.previewColors.text }}
+                            />
+                          </div>
+
+                          {/* Mini main canvas */}
+                          <div className="flex flex-1 flex-col justify-center gap-1.5 p-2">
+                            <span
+                              className="h-1.5 w-3/5 rounded-full opacity-80"
+                              style={{ backgroundColor: t.previewColors.text }}
+                            />
+                            <span
+                              className="h-1 w-4/5 rounded-full opacity-25"
+                              style={{ backgroundColor: t.previewColors.text }}
+                            />
+                            <div className="mt-0.5 flex items-center gap-1">
+                              <span
+                                className="size-1.5 rounded-full"
+                                style={{ backgroundColor: t.previewColors.accent }}
+                              />
+                              <span
+                                className="h-1.5 flex-1 rounded-full opacity-35"
+                                style={{ backgroundColor: t.previewColors.accent }}
+                              />
+                            </div>
+                          </div>
+
+                          {active && (
+                            <span className="absolute left-1.5 top-1.5 flex size-4 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-xs">
+                              <RiCheckLine className="size-2.5" />
+                            </span>
+                          )}
+                        </div>
+                        <span
+                          className={cn(
+                            'truncate text-[11.5px]',
+                            active ? 'font-semibold text-foreground' : 'font-medium text-muted-foreground group-hover:text-foreground'
+                          )}
+                        >
                           {t.name}
                         </span>
-                        {active && <RiCheckLine className="size-3.5 shrink-0 text-foreground" />}
                       </button>
                     );
                   })}
                 </div>
               </div>
 
-              <SectionCard title="عمق، انیمیشن و تایپوگرافی">
+              {/* 3. Primary Color circular swatches */}
+              <div className="space-y-2 rounded-2xl border border-border/60 bg-card/65 px-4 py-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-[12.5px] font-semibold text-foreground">رنگ اصلی</h3>
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">
+                      رنگ تاکیدی دکمه‌ها، انتخاب‌ها و هایلایت در کل برنامه
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {PRIMARY_COLORS.map((color) => {
+                      const active = appearance.primaryColor === color.id;
+                      const swatchBg =
+                        color.id === 'default'
+                          ? THEMES.find((t) => t.id === currentTheme)?.previewColors.accent || '#528ff5'
+                          : color.hex;
+                      return (
+                        <button
+                          key={color.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          title={color.label}
+                          aria-label={color.label}
+                          onClick={() => updateAppearance({ primaryColor: color.id })}
+                          className={cn(
+                            'relative flex size-6 items-center justify-center rounded-full transition-transform cursor-pointer hover:scale-110',
+                            active && 'ring-2 ring-foreground ring-offset-2 ring-offset-card'
+                          )}
+                          style={{ backgroundColor: swatchBg }}
+                        >
+                          {color.id === 'default' && (
+                            <span className="size-2 rounded-full bg-white/85 shadow-2xs" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {/* 4. Text Size & Font visual cards */}
+              <div className="space-y-4">
+                <div className="space-y-2">
+                  <h3 className="px-0.5 text-[11.5px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    اندازه متن
+                  </h3>
+                  <div className="grid grid-cols-3 gap-2">
+                    {(
+                      [
+                        { id: 'sm' as TextScale, label: 'کوچک', sizeClass: 'text-[15px]' },
+                        { id: 'md' as TextScale, label: 'متوسط', sizeClass: 'text-[18px]' },
+                        { id: 'lg' as TextScale, label: 'بزرگ', sizeClass: 'text-[21px]' },
+                      ] as const
+                    ).map((opt) => {
+                      const active = appearance.textScale === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          onClick={() => updateAppearance({ textScale: opt.id })}
+                          className={cn(
+                            'flex h-[66px] flex-col items-center justify-center gap-1 rounded-xl border transition-all cursor-pointer',
+                            active
+                              ? 'border-primary bg-primary/8 text-foreground'
+                              : 'border-border/60 bg-card/60 text-muted-foreground hover:border-border hover:text-foreground'
+                          )}
+                        >
+                          <span className={cn('font-semibold leading-none text-foreground', opt.sizeClass)}>
+                            اب
+                          </span>
+                          <span className="text-[11px] font-medium">{opt.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <h3 className="px-0.5 text-[11.5px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    فونت یادداشت و برنامه
+                  </h3>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    {(
+                      [
+                        { id: 'estedad' as FontChoice, label: 'استعداد', style: { fontFamily: "'Estedad', 'Dana', sans-serif" } },
+                        { id: 'dana' as FontChoice, label: 'دانا', style: { fontFamily: "'Dana', sans-serif" } },
+                        { id: 'pishkhan' as FontChoice, label: 'پیشخوان', style: { fontFamily: "'Vazirmatn', 'Segoe UI', Tahoma, sans-serif" } },
+                        { id: 'system' as FontChoice, label: 'سیستم', style: { fontFamily: 'system-ui, Tahoma, sans-serif' } },
+                      ] as const
+                    ).map((opt) => {
+                      const active = appearance.font === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          onClick={() => updateAppearance({ font: opt.id })}
+                          className={cn(
+                            'flex h-[66px] flex-col items-center justify-center gap-1 rounded-xl border transition-all cursor-pointer',
+                            active
+                              ? 'border-primary bg-primary/8 text-foreground'
+                              : 'border-border/60 bg-card/60 text-muted-foreground hover:border-border hover:text-foreground'
+                          )}
+                        >
+                          <span
+                            className="text-[18px] font-semibold leading-none text-foreground"
+                            style={opt.style}
+                          >
+                            اب
+                          </span>
+                          <span className="text-[11px] font-medium">{opt.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              <SectionCard>
+                <SettingRow
+                  title="نمایش تیترها با فونت متفاوت"
+                  description="عناوین صفحات و بخش‌ها با قلم نمایشی متمایز نشان داده شوند"
+                  control={
+                    <Switch
+                      checked={appearance.displayHeadingFont}
+                      onChange={(displayHeadingFont) => updateAppearance({ displayHeadingFont })}
+                      label="نمایش تیترها با فونت متفاوت"
+                    />
+                  }
+                />
                 <SettingRow
                   title="عمق و انیمیشن (سبک جاذبه)"
-                  description="نور ظریف لبه بالایی، خطوط دقیق و انیمیشن نرم منوها روی همه تم‌ها"
+                  description="نور ظریف لبه بالایی، خطوط دقیق و انیمیشن نرم منوها"
                   control={
                     <SegmentedControl<DepthLevel>
                       value={appearance.depth}
@@ -772,38 +1037,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         { id: 'low', label: 'کم' },
                         { id: 'medium', label: 'متوسط' },
                         { id: 'high', label: 'زیاد' },
-                      ]}
-                    />
-                  }
-                />
-
-                <SettingRow
-                  title="فونت برنامه"
-                  description="قلم فارسی در سراسر محیط کار و یادداشت‌ها"
-                  control={
-                    <SegmentedControl<FontChoice>
-                      value={appearance.font}
-                      onChange={(font) => updateAppearance({ font })}
-                      options={[
-                        { id: 'estedad', label: 'استعداد' },
-                        { id: 'dana', label: 'دانا' },
-                        { id: 'darvish', label: 'درویش' },
-                      ]}
-                    />
-                  }
-                />
-
-                <SettingRow
-                  title="اندازه متن"
-                  description="مقیاس کلی نوشته‌های رابط کاربری"
-                  control={
-                    <SegmentedControl<TextScale>
-                      value={appearance.textScale}
-                      onChange={(textScale) => updateAppearance({ textScale })}
-                      options={[
-                        { id: 'sm', label: 'کوچک' },
-                        { id: 'md', label: 'متوسط' },
-                        { id: 'lg', label: 'بزرگ' },
                       ]}
                     />
                   }
@@ -818,7 +1051,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <div>
                   <h2 className="font-darvish text-[18px] font-semibold leading-7 text-foreground">شخصی‌سازی سایدبار</h2>
                   <p className="mt-0.5 text-[12px] leading-5 text-muted-foreground">
-                    مشخص کنید کدام بخش‌ها و با چه ترتیبی در سایدبار نمایش داده شوند
+                    مشخص کن کدام بخش‌ها و با چه ترتیبی در سایدبار نمایش داده شوند
                   </p>
                 </div>
                 <button
@@ -850,7 +1083,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
               <SectionCard
                 title="بخش‌های پایینی و ترتیب نمایش"
-                description="می‌توانید بخش‌ها را مخفی کنید یا ترتیب قرارگیری آن‌ها را تغییر دهید"
+                description="می‌توانی بخش‌ها را مخفی کنی یا ترتیب قرارگیری‌شان را تغییر دهی"
               >
                 {sidebarConfig.sections.map((sec, idx) => {
                   const meta = sectionLabels[sec.id];
@@ -1110,7 +1343,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <p>• بازطراحی تجربه یادداشت‌ها با پنل Side-Peek، نمای تمام‌صفحه و کاور/پس‌زمینه دوگانه</p>
                   <p>• تنظیمات ۲ ستونه جدید، ۴ حالت سطح مستقل (سایدبار/محتوا)، تم‌های رنگی کامل و عمق جاذبه</p>
                   <p>• باکس‌های یکپارچه (پوشه + ویوهای کارت/لیست/جدول/برد + زیرباکس + بلوک زنده `/view`)</p>
-                  <p>• نوار پروپرتی `+` یکپارچه، افزودن سریع تسک و صفحه چندروزه «پیش‌رو (Upcoming)»</p>
+                  <p>• نوار پروپرتی `+` یکپارچه، افزودن سریع کار و صفحه چندروزه «پیش‌رو (Upcoming)»</p>
                 </div>
               </SectionCard>
 

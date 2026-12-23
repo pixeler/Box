@@ -186,7 +186,7 @@ export const TagChip: React.FC<TagChipProps> = ({
             onPointerDown={(event) => event.stopPropagation()}
             onClick={(event) => event.stopPropagation()}
             style={previewStyle}
-            className="fixed z-[700] max-h-[min(78vh,430px)] overflow-y-auto rounded-2xl border border-border/70 bg-popover p-3 font-sans text-popover-foreground shadow-2xl"
+            className="fixed z-[var(--z-popover)] max-h-[min(78vh,430px)] overflow-y-auto rounded-2xl border border-border/70 bg-popover p-3 font-sans text-popover-foreground shadow-2xl"
           >
             {cover && (
               <div

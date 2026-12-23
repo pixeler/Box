@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { getOverlayPortalTarget } from '@/lib/overlay';
+import { getOverlayPortalTarget } from '@/lib/overlayLayer';
 import type { Box } from '@/types/models';
 import { BoxThumbnail } from '../boxes/BoxThumbnail';
 import { PickerPopover, type PickerAnchor } from './PickerPopover';

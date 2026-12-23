@@ -1,5 +1,18 @@
 import { useEffect, useState } from 'react';
-import type { ActiveTab } from '@/components/navigation/BottomDock';
+
+export type ActiveTab =
+  | 'inbox'
+  | 'day'
+  | 'upcoming'
+  | 'calendar'
+  | 'tasks'
+  | 'habits'
+  | 'views'
+  | 'focus'
+  | 'notebook'
+  | 'collections'
+  | 'saved'
+  | 'archive';
 
 /**
  * The whole app is one hash route. A hash works in a browser tab and inside a
@@ -19,10 +32,26 @@ export interface AppRoute {
   tagId?: string | null;
 }
 
-const TABS: ActiveTab[] = ['day', 'upcoming', 'calendar', 'todo', 'focus', 'notebook', 'collections', 'saved'];
+const TABS: ActiveTab[] = [
+  'inbox',
+  'day',
+  'upcoming',
+  'calendar',
+  'tasks',
+  'habits',
+  'views',
+  'focus',
+  'notebook',
+  'collections',
+  'saved',
+  'archive',
+];
 
-const asTab = (value: string): ActiveTab =>
-  (TABS as string[]).includes(value) ? (value as ActiveTab) : 'day';
+const asTab = (value: string): ActiveTab => {
+  // Old `#/todo` links land on the dedicated all-tasks route.
+  if (value === 'todo') return 'tasks';
+  return (TABS as string[]).includes(value) ? (value as ActiveTab) : 'day';
+};
 
 const folderFromParam = (value: string | null): AppRoute['folderId'] => {
   if (!value) return null;

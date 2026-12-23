@@ -4,6 +4,7 @@ import { TaskItemRow } from './TaskItemRow';
 import { NoteItemRow } from './NoteItemRow';
 import { EventItemRow } from './EventItemRow';
 import { setupDragCardGhost } from '@/lib/drag';
+import { getTaskDragId } from '@/lib/taskDrag';
 import { CardDropPreview } from './CardDropPreview';
 import { toPersianDigits, getTodayJalaliKey } from '@/lib/jalali';
 import { cn } from '@/lib/utils';
@@ -13,6 +14,8 @@ import { ChevronDown } from 'lucide-react';
 import { RiAddLine } from '@remixicon/react';
 import { taskRepo } from '@/repositories';
 import { QuickCaptureInput } from '@/components/capture/QuickCaptureInput';
+import { BulkTaskActionBar } from '@/components/tasks/BulkTaskActionBar';
+import { useNotebook } from '@/components/notebook/NotebookContext';
 
 export type UnifiedStreamItem =
   | { id: string; type: 'task'; data: Task }
@@ -90,6 +93,17 @@ function sortStreamItems(
     const bDone = isItemDone(b);
     if (!aDone && bDone) return -1;
     if (aDone && !bDone) return 1;
+
+    // 2.5 Manual order, once the user reordered the day (persisted on tasks).
+    if (
+      a.type === 'task' &&
+      b.type === 'task' &&
+      a.data.order !== undefined &&
+      b.data.order !== undefined &&
+      a.data.order !== b.data.order
+    ) {
+      return a.data.order - b.data.order;
+    }
 
     // 3. Sort strategy
     if (sortBy === 'priority') {
@@ -170,7 +184,34 @@ export const DayStream: React.FC<DayStreamProps> = React.memo(({
   const [filterType] = useState<'all' | 'task' | 'note' | 'event'>('all');
   const [sortBy] = useState<'priority' | 'created' | 'alpha'>('priority');
   const [isDragOverEmpty, setIsDragOverEmpty] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const dragEnterCountRef = useRef(0);
+  const { boxes } = useNotebook();
+
+  const toggleSelectTask = (taskId: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(taskId)) next.delete(taskId);
+      else next.add(taskId);
+      return next;
+    });
+  };
+  const clearSelection = () => setSelectedIds(new Set());
+  const selectionMode = selectedIds.size > 0;
+  const selectedTasks = useMemo(
+    () => tasks.filter((t) => selectedIds.has(t.id)),
+    [tasks, selectedIds]
+  );
+  const allTags = useMemo(() => Object.values(tagsMap || {}), [tagsMap]);
+
+  useEffect(() => {
+    if (selectedIds.size === 0) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSelectedIds(new Set());
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedIds.size]);
 
   const todayKey = getTodayJalaliKey();
   const isToday = selectedDateKey === todayKey;
@@ -259,14 +300,15 @@ export const DayStream: React.FC<DayStreamProps> = React.memo(({
     const migrateTaskId = isMigrate ? textData.replace('migrate:', '') : null;
 
     if (migrateTaskId) {
-      await taskRepo.update(migrateTaskId, { time_of_day: sectionKey, due_date: selectedDateKey });
+      await taskRepo.migrate(migrateTaskId, selectedDateKey);
+      await taskRepo.update(migrateTaskId, { time_of_day: sectionKey });
       onStatusChanged();
       triggerHaptic('heavy');
       handleDragEnd();
       return;
     }
 
-    const xTaskId = e.dataTransfer.getData('application/x-task-id');
+    const xTaskId = getTaskDragId(e);
     const dragIdx = draggedIndex;
     let targetTaskId: string | null = null;
     if (dragIdx !== null && streamItems[dragIdx]?.type === 'task') {
@@ -276,6 +318,7 @@ export const DayStream: React.FC<DayStreamProps> = React.memo(({
     }
 
     if (targetTaskId) {
+      if (dragIdx === null) await taskRepo.migrate(targetTaskId, selectedDateKey);
       await taskRepo.update(targetTaskId, { time_of_day: sectionKey });
       onStatusChanged();
       triggerHaptic('medium');
@@ -413,6 +456,11 @@ export const DayStream: React.FC<DayStreamProps> = React.memo(({
       const [movedItem] = updated.splice(fromIdx, 1);
       updated.splice(targetIndex, 0, movedItem);
       setStreamItems(updated);
+      // Persist the new order so a refresh does not reset it.
+      const taskIds = updated
+        .filter((entry): entry is { id: string; type: 'task'; data: Task } => entry.type === 'task')
+        .map((entry) => entry.data.id);
+      void taskRepo.reorder(taskIds);
     }
   };
 
@@ -629,16 +677,24 @@ export const DayStream: React.FC<DayStreamProps> = React.memo(({
     const migrateTaskId = isMigrate ? textData.replace('migrate:', '') : null;
 
     if (migrateTaskId) {
-      await taskRepo.update(migrateTaskId, {
-        due_date: selectedDateKey,
-        ...(targetSection ? { time_of_day: targetSection } : {}),
-      });
+      await taskRepo.migrate(migrateTaskId, selectedDateKey);
+      if (targetSection) {
+        await taskRepo.update(migrateTaskId, { time_of_day: targetSection });
+      }
       onStatusChanged();
       handleDragEnd();
       return;
     }
 
     if (draggedIndex === null) {
+      const externalId = getTaskDragId(e);
+      if (externalId) {
+        await taskRepo.migrate(externalId, selectedDateKey);
+        if (targetSection) {
+          await taskRepo.update(externalId, { time_of_day: targetSection });
+        }
+        onStatusChanged();
+      }
       handleDragEnd();
       return;
     }
@@ -660,7 +716,7 @@ export const DayStream: React.FC<DayStreamProps> = React.memo(({
 
   /** The popup and this row are the same composer; inline just carries less. */
   const renderInlineComposer = (tod: TimeOfDay) => (
-    <div className="pt-1.5">
+    <div className="pb-2.5 pt-1.5">
       <QuickCaptureInput
         variant="inline"
         currentSelectedDateKey={selectedDateKey}
@@ -676,7 +732,7 @@ export const DayStream: React.FC<DayStreamProps> = React.memo(({
       type="button"
       onClick={() => openComposer(tod)}
       title="افزودن کار"
-      className="mt-0.5 flex h-8 w-full items-center gap-1.5 rounded-md px-1.5 text-[12px] font-medium text-subtle transition-colors hover:bg-foreground/[0.04] hover:text-foreground"
+      className="mb-2 mt-0.5 flex h-8 w-full items-center gap-1.5 rounded-lg px-2 text-[12px] font-medium text-subtle transition-colors hover:bg-foreground/[0.04] hover:text-foreground cursor-pointer"
     >
       <RiAddLine className="size-4 shrink-0" />
       <span>افزودن کار</span>
@@ -772,7 +828,7 @@ export const DayStream: React.FC<DayStreamProps> = React.memo(({
                       className="group/sec inline-flex items-center gap-1.5 rounded-sm text-[12px] font-medium text-muted-foreground transition-colors hover:text-foreground"
                     >
                       <span className="tracking-tight">{sec.label}</span>
-                      <span className="tabular-nums text-subtle">
+                      <span className="text-subtle">
                         {toPersianDigits(secItems.length)}
                       </span>
                       <HugeiconsIcon icon={sec.icon} size={14} className="shrink-0 opacity-60" />
@@ -873,6 +929,10 @@ export const DayStream: React.FC<DayStreamProps> = React.memo(({
                                     onDragEnd={handleDragEnd}
                                     isNewlyAdded={item.data.id === newlyAddedTaskId}
                                     isLast={itemIdx === secItems.length - 1}
+                                    selectable
+                                    selectionMode={selectionMode}
+                                    selected={selectedIds.has(item.data.id)}
+                                    onToggleSelect={toggleSelectTask}
                                   />
                                 )}
 
@@ -1021,6 +1081,10 @@ export const DayStream: React.FC<DayStreamProps> = React.memo(({
                               onDragEnd={handleDragEnd}
                               isNewlyAdded={item.data.id === newlyAddedTaskId}
                               isLast={idx === streamItems.length - 1}
+                              selectable
+                              selectionMode={selectionMode}
+                              selected={selectedIds.has(item.data.id)}
+                              onToggleSelect={toggleSelectTask}
                             />
                           )}
 
@@ -1067,6 +1131,15 @@ export const DayStream: React.FC<DayStreamProps> = React.memo(({
         )}
 
       </div>
+
+      <BulkTaskActionBar
+        selectedTasks={selectedTasks}
+        boxes={boxes}
+        tags={allTags}
+        onDeselectAll={clearSelection}
+        onDone={clearSelection}
+        onMutated={onStatusChanged}
+      />
     </div>
   );
 });

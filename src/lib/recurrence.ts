@@ -35,6 +35,16 @@ export function isTaskOccurringOnDate(task: Task, targetDateStr: string): boolea
     return false;
   }
 
+  // Stop showing future occurrences once `recurrence_end_count` completions are reached
+  if (
+    task.recurrence_end_count &&
+    task.recurrence_end_count > 0 &&
+    (task.done_dates?.length ?? 0) >= task.recurrence_end_count &&
+    !(task.done_dates ?? []).includes(targetDateKey)
+  ) {
+    return false;
+  }
+
   const rule = task.recurrence_rule?.trim();
 
   // If no recurrence rule or 'none', exact date match only
@@ -107,6 +117,22 @@ export function isTaskOccurringOnDate(task: Task, targetDateStr: string): boolea
     return tJalali.jm === sJalali.jm && tJalali.jd === sJalali.jd;
   }
 
+  // 8. Generalized interval rule: "every:<count>:<day|week|month|year>"
+  if (rule.startsWith('every:')) {
+    const [, rawCount = '1', unit = 'day'] = rule.split(':');
+    const count = Math.max(1, parseInt(rawCount, 10) || 1);
+    if (unit === 'day') return diffDays % count === 0;
+    if (unit === 'week') return diffDays % (count * 7) === 0;
+    if (unit === 'month') {
+      const monthDiff = (tJalali.jy - sJalali.jy) * 12 + (tJalali.jm - sJalali.jm);
+      return monthDiff >= 0 && monthDiff % count === 0 && tJalali.jd === sJalali.jd;
+    }
+    if (unit === 'year') {
+      const yearDiff = tJalali.jy - sJalali.jy;
+      return yearDiff >= 0 && yearDiff % count === 0 && tJalali.jm === sJalali.jm && tJalali.jd === sJalali.jd;
+    }
+  }
+
   // Fallback: exact match on start date
   return diffDays === 0;
 }
@@ -132,6 +158,15 @@ export function formatRecurrenceDisplay(rule?: string | null): string {
       return 'روزهای کاری';
     }
     return days.map((d) => PERSIAN_WEEKDAY_SHORT_NAMES[d] || '').filter(Boolean).join('، ');
+  }
+
+  if (rule.startsWith('every:')) {
+    const [, rawCount = '1', unit = 'day'] = rule.split(':');
+    const count = Math.max(1, parseInt(rawCount, 10) || 1);
+    const unitLabel =
+      unit === 'week' ? 'هفته' : unit === 'month' ? 'ماه' : unit === 'year' ? 'سال' : 'روز';
+    if (count === 1) return `هر ${unitLabel}`;
+    return `هر ${count} ${unitLabel}`;
   }
 
   return rule;

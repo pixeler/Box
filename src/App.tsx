@@ -1,7 +1,9 @@
 import { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { AppShell } from './components/shell/AppShell';
+import { SidePanelProvider } from './components/shell/SidePanelContext';
 import { MobileScrollArea } from './components/layout/MobileScrollArea';
-import { QuickCaptureInput } from './components/capture/QuickCaptureInput';
+import { QuickCaptureInput, type CaptureTab } from './components/capture/QuickCaptureInput';
+import { StickyCreateBar } from './components/shell/StickyCreateBar';
 import { JournalButton } from './components/notebook/JournalButton';
 import { DayStream } from './components/stream/DayStream';
 import { TasksView, type TaskRange } from './components/tasks/TasksView';
@@ -10,7 +12,8 @@ import { NotebookProvider, useNotebook } from './components/notebook/NotebookCon
 import { TagsView } from './components/notebook/TagsView';
 import { NoteEditModal } from './components/notebook/LazyNoteEditModal';
 import type { SettingsSection } from './components/profile/settingsTypes';
-import type { ActiveTab } from './components/navigation/BottomDock';
+import type { ActiveTab } from './lib/router';
+import { AllTasksView } from './components/tasks/AllTasksView';
 import { ToastContainer } from './components/ui/Toast';
 import { AssistantDock } from './components/assistant/AssistantDock';
 import { startMcpBridge } from './lib/ai/mcpBridge';
@@ -28,6 +31,18 @@ const FocusView = lazy(() =>
 );
 const CalendarView = lazy(() =>
   import('./components/calendar/CalendarView').then((m) => ({ default: m.CalendarView }))
+);
+const InboxView = lazy(() =>
+  import('./components/tasks/InboxView').then((m) => ({ default: m.InboxView }))
+);
+const ArchiveView = lazy(() =>
+  import('./components/archive/ArchiveView').then((m) => ({ default: m.ArchiveView }))
+);
+const HabitsView = lazy(() =>
+  import('./components/habits/HabitsView').then((m) => ({ default: m.HabitsView }))
+);
+const CustomViewsView = lazy(() =>
+  import('./components/views/CustomViewsView').then((m) => ({ default: m.CustomViewsView }))
 );
 
 /**
@@ -80,7 +95,10 @@ import { DailyGoalCelebration } from './components/common/DailyGoalCelebration';
 import { useAuth } from './lib/auth';
 import { AuthWall } from './components/auth/AuthWall';
 import { OnboardingDialog, ONBOARDING_DONE_KEY } from './components/onboarding/OnboardingDialog';
-import { IS_CLOUD_BUILD } from './lib/localData';
+import { IS_CLOUD_BUILD, getLocalOwnerId } from './lib/localData';
+import { isDemoMode } from './lib/demoMode';
+import { useGlobalShortcuts } from './hooks/useGlobalShortcuts';
+import { TaskEditModal } from './components/task/LazyTaskEditModal';
 import { markWeeklyReviewSeen, shouldPromptWeeklyReview } from './lib/review';
 
 /** Global listener for creating notes from outside NotebookProvider + template editor window.
@@ -93,7 +111,7 @@ const GlobalNoteEditor = () => {
     setEditingTemplate,
     templateEditorOpen,
     setTemplateEditorOpen,
-    openNoteInPeek,
+    openNote,
   } = useNotebook();
 
   // The shell's own "new note" button lives outside this provider's tree, so
@@ -102,7 +120,7 @@ const GlobalNoteEditor = () => {
     const open = () => handleCreateNewNote();
     const openPeek = (e: Event) => {
       const note = (e as CustomEvent<Note>).detail;
-      if (note) openNoteInPeek(note);
+      if (note) openNote(note);
     };
     window.addEventListener('box:new-note', open);
     window.addEventListener('box:open-note-peek', openPeek);
@@ -110,7 +128,7 @@ const GlobalNoteEditor = () => {
       window.removeEventListener('box:new-note', open);
       window.removeEventListener('box:open-note-peek', openPeek);
     };
-  }, [handleCreateNewNote, openNoteInPeek]);
+  }, [handleCreateNewNote, openNote]);
 
   return (
     <>
@@ -136,9 +154,10 @@ const GlobalNoteEditor = () => {
 
 export function App() {
   const { user, ready: authReady } = useAuth();
-  // In a cloud build the local database belongs to exactly one account, so
-  // nothing renders until that account is known and signed in.
-  const requiresSignIn = IS_CLOUD_BUILD && !user;
+  // A cloud-capable build still works offline. Only a device that already holds
+  // another account's bound data is locked until that account signs in.
+  const hasBoundOwner = Boolean(getLocalOwnerId());
+  const requiresSignIn = IS_CLOUD_BUILD && !user && hasBoundOwner && !isDemoMode();
   const locked = !authReady || requiresSignIn;
 
   const [onboardingOpen, setOnboardingOpen] = useState(false);
@@ -185,14 +204,9 @@ export function App() {
     }
   };
 
-  const [enableDaySections, setEnableDaySections] = useState<boolean>(() => {
-    return localStorage.getItem('second_brain_enable_day_sections') === 'true';
-  });
-
-  const handleEnableDaySectionsChange = (enabled: boolean) => {
-    setEnableDaySections(enabled);
-    localStorage.setItem('second_brain_enable_day_sections', String(enabled));
-  };
+  // Day sections (صبح، ظهر، عصر) were retired in favor of Today's `برنامه (Plan)` timeline.
+  const enableDaySections = false;
+  const handleEnableDaySectionsChange = () => {};
 
   const [tasks, setTasks] = useState<Task[]>([]);
   const [events, setEvents] = useState<EventItem[]>([]);
@@ -204,8 +218,9 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('main');
   const [quickCaptureOpen, setQuickCaptureOpen] = useState(false);
+  const [globalEditTask, setGlobalEditTask] = useState<Task | null>(null);
   const [focusSoundPickerRequest, setFocusSoundPickerRequest] = useState(0);
-  const [quickCaptureInitialTab, setQuickCaptureInitialTab] = useState<'task' | 'note'>('task');
+  const [quickCaptureInitialTab, setQuickCaptureInitialTab] = useState<CaptureTab>('task');
   const [quickCaptureRecurrence, setQuickCaptureRecurrence] = useState<string | null>(null);
   const [inlineAddSection, setInlineAddSection] = useState<TimeOfDay | null>(null);
 
@@ -238,12 +253,9 @@ export function App() {
       setReviewOpen(true);
     };
     // Saving the assistant's key closes settings so its chat can open.
-    const closeSettings = () => setSettingsOpen(false);
     window.addEventListener('box:open-review', openReview);
-    window.addEventListener('box:close-settings', closeSettings);
     return () => {
       window.removeEventListener('box:open-review', openReview);
-      window.removeEventListener('box:close-settings', closeSettings);
     };
   }, []);
 
@@ -337,96 +349,38 @@ export function App() {
     localStorage.setItem('second_brain_desktop_position', pos);
   };
 
-  // Global keyboard shortcuts (supports both English and Persian layouts)
-  useEffect(() => {
-    const handleGlobalKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      const isInput =
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable ||
-          Boolean(target.closest?.('[contenteditable="true"]')));
+  // All app-wide shortcuts live in one hook, so no surface binds its own copy.
+  const openNewTaskShortcut = useCallback(() => {
+    setQuickCaptureInitialTab('task');
+    setQuickCaptureRecurrence(null);
+    if (activeTab === 'day' && taskRange === 'today') {
+      setInlineAddSection('anytime');
+    } else if (activeTab === 'calendar') {
+      window.dispatchEvent(new Event('box:calendar-inline-add'));
+    } else {
+      setQuickCaptureOpen(true);
+    }
+  }, [activeTab, taskRange]);
+  const openNewNoteShortcut = useCallback(() => {
+    window.dispatchEvent(new Event('box:new-note'));
+  }, []);
+  const openNewMenuShortcut = useCallback(() => {
+    window.dispatchEvent(new Event('box:open-new-menu'));
+  }, []);
+  const toggleSearchShortcut = useCallback(() => setSearchOpen((prev) => !prev), []);
+  const openSettingsShortcut = useCallback(() => {
+    setSettingsSection('main');
+    setSettingsOpen(true);
+  }, []);
 
-      // Settings: Ctrl/Cmd + comma, the desktop convention.
-      if ((e.ctrlKey || e.metaKey) && e.key === ',') {
-        e.preventDefault();
-        setSettingsSection('main');
-        setSettingsOpen(true);
-        return;
-      }
-
-      // 1. Search shortcut: Ctrl+P / Cmd+P / Persian Ctrl+ح (supports English and Persian layout)
-      if (
-        (e.ctrlKey || e.metaKey) &&
-        (e.code === 'KeyP' ||
-          e.key === 'p' ||
-          e.key === 'P' ||
-          e.key === 'ح' ||
-          e.code === 'KeyK' ||
-          e.key === 'k' ||
-          e.key === 'K' ||
-          e.key === 'ن')
-      ) {
-        e.preventDefault();
-        setSearchOpen((prev) => !prev);
-        return;
-      }
-
-      // If user is inside an input field, do not trigger single-key navigation shortcuts
-      if (isInput) return;
-
-      // 2. Add Task shortcut: T or Persian 'ف' (KeyT)
-      if (
-        !e.ctrlKey &&
-        !e.metaKey &&
-        !e.altKey &&
-        (e.key === 't' || e.key === 'T' || e.key === 'ف' || e.code === 'KeyT')
-      ) {
-        if (!quickCaptureOpen && !searchOpen) {
-          e.preventDefault();
-          setQuickCaptureInitialTab('task');
-          if (activeTab === 'day') {
-            setInlineAddSection('anytime');
-          } else if (activeTab === 'calendar') {
-            window.dispatchEvent(new Event('box:calendar-inline-add'));
-          } else {
-            setQuickCaptureOpen(true);
-          }
-        }
-      }
-
-      // 3. New item menu shortcut: N or Persian 'د' (KeyN)
-      if (
-        !e.ctrlKey &&
-        !e.metaKey &&
-        !e.altKey &&
-        (e.key === 'n' || e.key === 'N' || e.key === 'د' || e.code === 'KeyN')
-      ) {
-        if (!quickCaptureOpen && !searchOpen) {
-          e.preventDefault();
-          window.dispatchEvent(new Event('box:open-new-menu'));
-        }
-      }
-
-      // 4. New item menu on '/': the sidebar opens task/note choices.
-      if (
-        !e.ctrlKey &&
-        !e.metaKey &&
-        !e.altKey &&
-        (e.key === '/' || e.key === 'م' || e.code === 'Slash')
-      ) {
-        if (!quickCaptureOpen && !searchOpen) {
-          e.preventDefault();
-          window.dispatchEvent(new Event('box:open-new-menu'));
-        }
-      }
-    };
-
-    window.addEventListener('keydown', handleGlobalKeyDown);
-    return () => window.removeEventListener('keydown', handleGlobalKeyDown);
-  }, [quickCaptureOpen, searchOpen, activeTab]);
+  useGlobalShortcuts({
+    suspended: quickCaptureOpen || searchOpen,
+    onToggleSearch: toggleSearchShortcut,
+    onOpenSettings: openSettingsShortcut,
+    onNewTask: openNewTaskShortcut,
+    onNewNote: openNewNoteShortcut,
+    onOpenNewMenu: openNewMenuShortcut,
+  });
 
   // Dismiss the inline composer when the date or the active tab changes.
   useEffect(() => {
@@ -629,8 +583,41 @@ export function App() {
   }, [locked]);
 
   useEffect(() => {
+    const onOpenOnboarding = () => {
+      setSettingsOpen(false);
+      setOnboardingOpen(true);
+    };
+    const onOpenQuickCapture = (e: Event) => {
+      const detail = (e as CustomEvent<{ tab?: CaptureTab; dateKey?: string }>).detail;
+      if (detail?.dateKey) setSelectedDateKey(detail.dateKey);
+      const nextTab = detail?.tab ?? 'task';
+      setQuickCaptureInitialTab(nextTab);
+      setQuickCaptureRecurrence(nextTab === 'habit' ? 'daily' : null);
+      setQuickCaptureOpen(true);
+    };
+    window.addEventListener('box:open-onboarding', onOpenOnboarding);
+    window.addEventListener('box:open-quick-capture', onOpenQuickCapture);
+    return () => {
+      window.removeEventListener('box:open-onboarding', onOpenOnboarding);
+      window.removeEventListener('box:open-quick-capture', onOpenQuickCapture);
+    };
+  }, []);
+
+  useEffect(() => {
     if (locked) return;
     try {
+      const searchParams = new URLSearchParams(window.location.search);
+      const hashQuery = window.location.hash.split('?')[1] || '';
+      const hashParams = new URLSearchParams(hashQuery);
+      if (
+        searchParams.get('onboarding') === '1' ||
+        hashParams.get('onboarding') === '1' ||
+        window.location.hash === '#/onboarding'
+      ) {
+        localStorage.removeItem(ONBOARDING_DONE_KEY);
+        setOnboardingOpen(true);
+        return;
+      }
       if (localStorage.getItem(ONBOARDING_DONE_KEY) === 'true') return;
     } catch {
       return;
@@ -691,9 +678,14 @@ export function App() {
   };
 
   const handleOpenRecentTask = (task: Task) => {
+    if (typeof window !== 'undefined' && window.matchMedia?.('(min-width: 1024px)').matches) {
+      window.dispatchEvent(new CustomEvent('box:open-task-panel', { detail: task }));
+      return;
+    }
     const dateKey = extractDateOnly(task.due_date || '');
     if (dateKey) setSelectedDateKey(dateKey);
     setActiveTab('day');
+    setGlobalEditTask(task);
   };
 
   const openFocusView = useCallback(() => setActiveTab('focus'), [setActiveTab]);
@@ -747,6 +739,16 @@ export function App() {
     <div key={activeTab} className="tab-pane flex min-h-0 w-full flex-1 flex-col">
       {activeTab === 'calendar' ? (
         calendarPane
+      ) : activeTab === 'inbox' ? (
+        <InboxView onChanged={loadDayData} dataVersion={dayDataVersion} />
+      ) : activeTab === 'archive' ? (
+        <ArchiveView onChanged={loadDayData} />
+      ) : activeTab === 'habits' ? (
+        <HabitsView onOpenTask={handleOpenRecentTask} dataVersion={dayDataVersion} />
+      ) : activeTab === 'views' ? (
+        <CustomViewsView onOpenTask={handleOpenRecentTask} dataVersion={dayDataVersion} />
+      ) : activeTab === 'tasks' ? (
+        <AllTasksView onChanged={loadDayData} dataVersion={dayDataVersion} />
       ) : activeTab === 'upcoming' ? (
         <UpcomingView onDataChanged={loadDayData} />
       ) : activeTab === 'collections' ? (
@@ -784,10 +786,11 @@ export function App() {
               onOpenAdd={() => {
                 setQuickCaptureInitialTab('task');
                 setQuickCaptureRecurrence(null);
-                setInlineAddSection('anytime');
+                if (taskRange === 'today') setInlineAddSection('anytime');
+                else setQuickCaptureOpen(true);
               }}
               onOpenAddForHabit={() => {
-                setQuickCaptureInitialTab('task');
+                setQuickCaptureInitialTab('habit');
                 setQuickCaptureRecurrence('daily');
                 setQuickCaptureOpen(true);
               }}
@@ -905,7 +908,11 @@ export function App() {
         <AuthWall onSignIn={() => setAuthModalOpen(true)} />
         <Suspense fallback={null}>
           {authMounted && (
-            <LoginModal isOpen={authModalOpen} onClose={() => setAuthModalOpen(false)} />
+            <LoginModal
+              isOpen={authModalOpen}
+              onClose={() => setAuthModalOpen(false)}
+              offlineLocked={requiresSignIn}
+            />
           )}
         </Suspense>
       </>
@@ -913,7 +920,8 @@ export function App() {
   }
 
   return (
-    <NotebookProvider>
+    <SidePanelProvider>
+      <NotebookProvider>
       <AppShell
         activeTab={activeTab}
         onTabChange={setActiveTab}
@@ -946,10 +954,7 @@ export function App() {
         onSelectDate={(dateKey) => {
           setSelectedDateKey(dateKey);
         }}
-        onOpenAllTasks={() => {
-          handleTaskRangeChange('all');
-          setActiveTab('day');
-        }}
+        onOpenAllTasks={() => setActiveTab('tasks')}
         onOpenFullCalendar={() => setActiveTab('calendar')}
         onDataChanged={loadDayData}
         dataVersion={dayDataVersion}
@@ -976,6 +981,14 @@ export function App() {
       />
 
       <GlobalNoteEditor />
+      {globalEditTask && (
+        <TaskEditModal
+          task={globalEditTask}
+          isOpen={Boolean(globalEditTask)}
+          onClose={() => setGlobalEditTask(null)}
+          onSaved={loadDayData}
+        />
+      )}
 
       {/* Settings is a focused window; the legacy side panel is no longer rendered. */}
       <Suspense fallback={null}>
@@ -1007,6 +1020,16 @@ export function App() {
         )}
       </Suspense>
 
+      {/* Sticky Bottom Unified Create Bar (Task / Note / Event / Habit) */}
+      <StickyCreateBar
+        hidden={quickCaptureOpen || onboardingOpen || settingsOpen || searchOpen || reviewOpen}
+        onCreate={(tab) => {
+          setQuickCaptureInitialTab(tab);
+          setQuickCaptureRecurrence(tab === 'habit' ? 'daily' : null);
+          setQuickCaptureOpen(true);
+        }}
+      />
+
       {/* Quick Capture Modal */}
       <QuickCaptureInput
         currentSelectedDateKey={selectedDateKey}
@@ -1034,6 +1057,16 @@ export function App() {
             onSelectDate={(date) => {
               setSelectedDateKey(date);
               setActiveTab('day');
+            }}
+            onOpenNote={(note) =>
+              window.dispatchEvent(new CustomEvent('box:open-note-peek', { detail: note }))
+            }
+            onOpenTask={(task) => {
+              if (typeof window !== 'undefined' && window.matchMedia?.('(min-width: 1024px)').matches) {
+                window.dispatchEvent(new CustomEvent('box:open-task-panel', { detail: task }));
+              } else {
+                setGlobalEditTask(task);
+              }
             }}
           />
         )}
@@ -1064,8 +1097,6 @@ export function App() {
         onDailyGoalChange={handleDailyTaskGoalChange}
         theme={theme}
         onThemeChange={handleThemeChange}
-        daySections={enableDaySections}
-        onDaySectionsChange={handleEnableDaySectionsChange}
         onClose={() => {
           try {
             localStorage.setItem(ONBOARDING_DONE_KEY, 'true');
@@ -1073,7 +1104,8 @@ export function App() {
           setOnboardingOpen(false);
         }}
       />
-    </NotebookProvider>
+      </NotebookProvider>
+    </SidePanelProvider>
   );
 }
 

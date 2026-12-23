@@ -194,7 +194,7 @@ export class AppErrorBoundary extends React.Component<
                 </span>
               </div>
               <p className="mb-4 text-xs leading-6 text-muted-foreground">
-                برنامه با یک خطای پیش‌بینی‌نشده روبه‌رو شد. می‌توانید صفحه را دوباره بارگذاری کنید یا جزئیات خطا را بررسی کنید.
+                برنامه با یک خطای پیش‌بینی‌نشده روبه‌رو شد. می‌توانی صفحه را دوباره بارگذاری کنی یا جزئیات خطا را بررسی کنی.
               </p>
 
               <pre
@@ -248,7 +248,7 @@ export class AppErrorBoundary extends React.Component<
         {runtimeErrors.length > 0 && (
           <div
             dir="rtl"
-            className="fixed bottom-4 left-4 z-[9999] flex max-w-md flex-col gap-2 pointer-events-auto"
+            className="fixed bottom-4 left-4 z-[var(--z-critical)] flex max-w-md flex-col gap-2 pointer-events-auto"
           >
             {runtimeErrors.map((item) => (
               <div

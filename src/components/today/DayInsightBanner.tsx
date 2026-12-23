@@ -1,20 +1,35 @@
 import React, { useMemo, useState } from 'react';
 import type { EventItem, Task } from '@/types/models';
 import { taskRepo } from '@/repositories';
-import { extractDateOnly, getTodayJalaliKey, toPersianDigits } from '@/lib/jalali';
+import {
+  addJalaliDays,
+  extractDateOnly,
+  getTodayJalaliKey,
+  nextWeekendFrom,
+  toPersianDigits,
+} from '@/lib/jalali';
 import { isTaskOccurringOnDate } from '@/lib/recurrence';
 import { useGeneralPrefs } from '@/lib/appearance';
 import { cn } from '@/lib/utils';
 import { toast } from '@/lib/toast';
 import {
-  RiAlertLine,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import {
+  RiArrowDownSLine,
   RiArrowLeftLine,
-  RiCalendarEventLine,
+  RiCalendarLine,
   RiCheckboxBlankCircleLine,
   RiCheckboxCircleFill,
-  RiCheckboxCircleLine,
-  RiFireLine,
+  RiCloudyLine,
+  RiForbid2Line,
   RiSparkling2Line,
+  RiSunLine,
+  RiUmbrellaLine,
 } from '@remixicon/react';
 
 export interface DayInsightBannerProps {
@@ -64,13 +79,6 @@ const isDoneOnDate = (task: Task, dateKey: string): boolean => {
   return task.status === 'done';
 };
 
-interface InsightPill {
-  key: string;
-  label: string;
-  icon: React.ElementType;
-  className: string;
-}
-
 /**
  * Woday-inspired dynamic daily insight card:
  * Shows a warm time-aware greeting + colored inline pills ONLY for non-zero counts
@@ -87,7 +95,7 @@ export const DayInsightBanner: React.FC<DayInsightBannerProps> = ({
   const isToday = selectedDateKey === todayKey;
   const seed = useMemo(() => hashKey(selectedDateKey), [selectedDateKey]);
 
-  const { pills, doneCount } = useMemo(() => {
+  const { summaryParts, doneCount } = useMemo(() => {
     const dayTasks = tasks.filter(
       (t) => t.status !== 'dropped' && isTaskOccurringOnDate(t, selectedDateKey)
     );
@@ -102,76 +110,42 @@ export const DayInsightBanner: React.FC<DayInsightBannerProps> = ({
     const importantCount = openDayTasks.filter(
       (t) => !isRecurringTask(t) && (t.priority ?? 0) >= 2
     ).length;
-    const regularTasksCount = openDayTasks.filter(
-      (t) => !isRecurringTask(t) && (t.priority ?? 0) < 2
-    ).length;
+    const nonHabitTasksCount = openDayTasks.filter((t) => !isRecurringTask(t)).length;
 
-    const nextPills: InsightPill[] = [];
+    const items: string[] = [];
+    if (eventsCount > 0) items.push(`${toPersianDigits(eventsCount)} رویداد`);
+    if (habitsCount > 0) items.push(`${toPersianDigits(habitsCount)} عادت`);
+    if (nonHabitTasksCount > 0) items.push(`${toPersianDigits(nonHabitTasksCount)} کار`);
 
-    if (eventsCount > 0) {
-      nextPills.push({
-        key: 'events',
-        label: `${toPersianDigits(eventsCount)} رویداد`,
-        icon: RiCalendarEventLine,
-        className: 'bg-rose-500/12 text-rose-600 dark:text-rose-400',
-      });
-    }
-    if (habitsCount > 0) {
-      nextPills.push({
-        key: 'habits',
-        label: `${toPersianDigits(habitsCount)} عادت روزانه`,
-        icon: RiFireLine,
-        className: 'bg-violet-500/12 text-violet-600 dark:text-violet-400',
-      });
-    }
-    if (importantCount > 0) {
-      nextPills.push({
-        key: 'important',
-        label: `${toPersianDigits(importantCount)} کار مهم`,
-        icon: RiAlertLine,
-        className: 'bg-amber-500/15 text-amber-700 dark:text-amber-400',
-      });
-    }
-    if (regularTasksCount > 0) {
-      nextPills.push({
-        key: 'tasks',
-        label: `${toPersianDigits(regularTasksCount)} کار`,
-        icon: RiCheckboxCircleLine,
-        className: 'bg-sky-500/12 text-sky-700 dark:text-sky-400',
-      });
-    }
-
-    return { pills: nextPills, doneCount: completedCount };
+    return {
+      summaryParts: {
+        items,
+        importantCount,
+      },
+      doneCount: completedCount,
+    };
   }, [tasks, events, selectedDateKey]);
 
   const lead = isToday ? `${getTimeGreeting()}، امروز` : `در برنامه ${selectedWeekday}`;
+  const hasSummary = summaryParts.items.length > 0;
+
+  const summarySentence = useMemo(() => {
+    if (!hasSummary) return '';
+    const joined =
+      summaryParts.items.length === 1
+        ? summaryParts.items[0]
+        : `${summaryParts.items.slice(0, -1).join('، ')} و ${summaryParts.items[summaryParts.items.length - 1]}`;
+    if (summaryParts.importantCount > 0) {
+      return `${lead} ${joined} داری که ${toPersianDigits(summaryParts.importantCount)} تاش مهمه.`;
+    }
+    return `${lead} ${joined} داری.`;
+  }, [hasSummary, lead, summaryParts]);
 
   return (
-    <div className="mx-4 mt-3.5 rounded-2xl border border-border/60 bg-card/70 px-4 py-3 text-[13px] leading-relaxed text-foreground sm:mx-5">
-      {pills.length > 0 ? (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="font-medium text-foreground/90">{lead}</span>
-          {pills.map((pill, idx) => {
-            const Icon = pill.icon;
-            const isLast = idx === pills.length - 1;
-            return (
-              <React.Fragment key={pill.key}>
-                {idx > 0 && isLast && (
-                  <span className="px-0.5 text-muted-foreground">و</span>
-                )}
-                <span
-                  className={cn(
-                    'inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[12px] font-semibold',
-                    pill.className
-                  )}
-                >
-                  <Icon className="size-3.5 shrink-0" />
-                  <span>{pill.label}</span>
-                </span>
-              </React.Fragment>
-            );
-          })}
-          <span className="text-muted-foreground">داری</span>
+    <div className="mx-4 mt-3.5 rounded-2xl border border-border/50 bg-card/55 px-4 py-2.5 text-[13px] leading-relaxed text-muted-foreground sm:mx-5">
+      {hasSummary ? (
+        <div className="flex items-center justify-between gap-2">
+          <p className="font-medium text-foreground/85">{summarySentence}</p>
         </div>
       ) : doneCount > 0 ? (
         <div className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400">
@@ -226,31 +200,40 @@ export const YesterdayRolloverCard: React.FC<YesterdayRolloverCardProps> = ({
     return null;
   }
 
-  const importantCount = remaining.filter((t) => (t.priority ?? 0) >= 2).length;
-  const regularCount = remaining.length - importantCount;
+  const tomorrowKey = addJalaliDays(todayKey, 1);
+  const weekendKey = nextWeekendFrom(todayKey);
+  const nextWeekKey = addJalaliDays(todayKey, 7);
 
   const moveOneToToday = async (task: Task) => {
-    await taskRepo.update(task.id, { due_date: todayKey });
+    await taskRepo.migrate(task.id, todayKey);
     window.dispatchEvent(new CustomEvent('box:data-changed'));
     onTasksChanged();
     toast.show('به امروز منتقل شد');
   };
 
   const toggleDone = async (task: Task) => {
-    await taskRepo.update(task.id, { status: 'done' });
+    await taskRepo.toggleDone(task.id, todayKey);
     window.dispatchEvent(new CustomEvent('box:data-changed'));
     onTasksChanged();
   };
 
-  const moveAllToToday = async () => {
+  const moveAllToDate = async (targetDate: string | null, label: string) => {
     setBusy(true);
     try {
       await Promise.all(
-        remaining.map((task) => taskRepo.update(task.id, { due_date: todayKey }))
+        remaining.map((task) =>
+          targetDate
+            ? taskRepo.migrate(task.id, targetDate)
+            : taskRepo.update(task.id, { due_date: undefined })
+        )
       );
       window.dispatchEvent(new CustomEvent('box:data-changed'));
       onTasksChanged();
-      toast.show(`${toPersianDigits(remaining.length)} کار به امروز منتقل شد`);
+      toast.show(
+        targetDate
+          ? `${toPersianDigits(remaining.length)} کار به ${label} منتقل شد`
+          : `تاریخ ${toPersianDigits(remaining.length)} کار حذف شد`
+      );
     } finally {
       setBusy(false);
     }
@@ -258,25 +241,14 @@ export const YesterdayRolloverCard: React.FC<YesterdayRolloverCardProps> = ({
 
   return (
     <div className="mx-4 mt-2.5 rounded-2xl border border-border/60 bg-card/70 px-4 py-3.5 text-right sm:mx-5">
-      {/* Header summary with non-zero pills */}
-      <div className="flex flex-wrap items-center gap-1.5 text-[12.5px] leading-relaxed">
-        <span className="font-medium text-foreground/85">از روزهای قبل هنوز</span>
-        {importantCount > 0 && (
-          <span className="inline-flex items-center gap-1 rounded-lg bg-amber-500/15 px-2 py-0.5 text-[11.5px] font-semibold text-amber-700 dark:text-amber-400">
-            <RiAlertLine className="size-3.5" />
-            <span>{toPersianDigits(importantCount)} کار مهم</span>
-          </span>
-        )}
-        {importantCount > 0 && regularCount > 0 && (
-          <span className="text-muted-foreground">و</span>
-        )}
-        {regularCount > 0 && (
-          <span className="inline-flex items-center gap-1 rounded-lg bg-secondary px-2 py-0.5 text-[11.5px] font-semibold text-foreground/85">
-            <RiCheckboxCircleLine className="size-3.5 text-muted-foreground" />
-            <span>{toPersianDigits(regularCount)} کار</span>
-          </span>
-        )}
-        <span className="text-muted-foreground">باقی مانده</span>
+      {/* Calm header */}
+      <div className="flex items-center justify-between gap-2 text-[12.5px] leading-relaxed">
+        <span className="font-medium text-foreground/90">
+          این کارها از روزهای قبل باقی مانده‌اند
+        </span>
+        <span className="rounded-md bg-secondary/75 px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+          {toPersianDigits(remaining.length)} کار
+        </span>
       </div>
 
       {/* Compact task rows */}
@@ -292,8 +264,12 @@ export const YesterdayRolloverCard: React.FC<YesterdayRolloverCardProps> = ({
               aria-label="تکمیل کار"
               className={cn(
                 'shrink-0 transition-colors cursor-pointer',
-                (task.priority ?? 0) >= 2
+                task.priority === 3
+                  ? 'text-destructive hover:text-destructive/80'
+                  : task.priority === 2
                   ? 'text-amber-500 hover:text-amber-600'
+                  : task.priority === 1
+                  ? 'text-blue-500 hover:text-blue-600'
                   : 'text-muted-foreground hover:text-foreground'
               )}
             >
@@ -324,20 +300,58 @@ export const YesterdayRolloverCard: React.FC<YesterdayRolloverCardProps> = ({
         )}
       </div>
 
-      {/* Footer actions */}
-      <div className="mt-3 flex items-center gap-2.5">
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => void moveAllToToday()}
-          className="inline-flex h-8 items-center gap-1.5 rounded-full bg-foreground px-3.5 text-[11.5px] font-semibold text-background transition-opacity hover:opacity-90 disabled:opacity-50 cursor-pointer"
-        >
-          <span>انتقال همه به امروز</span>
-        </button>
+      {/* Subtle inline split action + chevron dropdown */}
+      <div className="mt-3 flex items-center gap-2">
+        <div className="inline-flex h-7 items-center overflow-hidden rounded-lg border border-border/70 bg-secondary/40 text-[11.5px] font-medium text-foreground/90">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void moveAllToDate(todayKey, 'امروز')}
+            className="flex h-full items-center px-2.5 transition-colors hover:bg-secondary disabled:opacity-50 cursor-pointer"
+          >
+            انتقال همه به امروز
+          </button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                disabled={busy}
+                aria-label="گزینه‌های انتقال گروهی"
+                className="flex h-full items-center justify-center border-s border-border/60 px-1.5 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:opacity-50 cursor-pointer"
+              >
+                <RiArrowDownSLine className="size-3.5" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" sideOffset={6} className="w-48" dir="rtl">
+              <DropdownMenuItem onSelect={() => void moveAllToDate(todayKey, 'امروز')}>
+                <RiSunLine className="size-4 text-amber-500" />
+                <span>انتقال همه به امروز</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => void moveAllToDate(tomorrowKey, 'فردا')}>
+                <RiCloudyLine className="size-4 text-sky-500" />
+                <span>انتقال همه به فردا</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => void moveAllToDate(weekendKey, 'آخر هفته')}>
+                <RiUmbrellaLine className="size-4 text-emerald-500" />
+                <span>انتقال همه به آخر هفته</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => void moveAllToDate(nextWeekKey, 'هفته بعد')}>
+                <RiCalendarLine className="size-4 text-violet-500" />
+                <span>انتقال همه به هفته بعد</span>
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => void moveAllToDate(null, 'بدون تاریخ')}>
+                <RiForbid2Line className="size-4 text-muted-foreground" />
+                <span>حذف تاریخ همه</span>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+
         <button
           type="button"
           onClick={() => setHidden(true)}
-          className="rounded-full px-2.5 py-1 text-[11.5px] font-medium text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-foreground cursor-pointer"
+          className="rounded-lg px-2 py-1 text-[11.5px] font-medium text-muted-foreground transition-colors hover:bg-secondary/50 hover:text-foreground cursor-pointer"
         >
           مخفی کردن
         </button>

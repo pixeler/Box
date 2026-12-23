@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { getOverlayPortalTarget } from '@/lib/overlay';
+import { getOverlayPortalTarget } from '@/lib/overlayLayer';
 import { PickerPopover, type PickerAnchor } from './PickerPopover';
 import {
   RiFlagLine,
@@ -30,7 +30,7 @@ const PRIORITY_OPTIONS: PriorityOption[] = [
   {
     level: 3,
     label: 'فوری (بالاترین اولویت)',
-    subtitle: 'تسک‌های مهم، اضطراری و حساس به زمان',
+    subtitle: 'کارهای مهم، اضطراری و حساس به زمان',
     iconColor: 'text-rose-600 dark:text-rose-400',
     badgeBg: 'bg-rose-500/10 dark:bg-rose-500/20 text-rose-600 dark:text-rose-400',
   },
@@ -51,7 +51,7 @@ const PRIORITY_OPTIONS: PriorityOption[] = [
   {
     level: undefined,
     label: 'بدون اولویت',
-    subtitle: 'تسک‌های استاندارد بدون نشان فوریت',
+    subtitle: 'کارهای استاندارد بدون نشان فوریت',
     iconColor: 'text-muted-foreground',
     badgeBg: 'bg-muted/60 dark:bg-white/10 text-muted-foreground',
   },
@@ -156,7 +156,7 @@ export const PriorityPickerSheet: React.FC<PriorityPickerSheetProps> = ({
 
         {/* Header */}
         <div className="flex items-center justify-between pb-2 mb-2 border-b border-border/60 dark:border-white/10 shrink-0">
-          <h3 className="text-xs sm:text-sm font-bold text-foreground">تعیین اولویت تسک</h3>
+          <h3 className="text-xs sm:text-sm font-bold text-foreground">تعیین اولویت کار</h3>
           <button
             type="button"
             onClick={handleClose}

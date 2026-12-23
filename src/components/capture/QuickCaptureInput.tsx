@@ -1,12 +1,12 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import { getOverlayPortalTarget } from '@/lib/overlay';
 import type { Tag, Box, TimeOfDay } from '@/types/models';
-import { entryRepo, taskRepo, noteRepo, tagRepo, boxRepo } from '@/repositories';
+import { entryRepo, taskRepo, noteRepo, eventRepo, tagRepo, boxRepo } from '@/repositories';
+import { PERSIAN_WEEKDAYS } from '@/lib/recurrence';
 import { parseJalaliKey, formatJalaliDisplay, getTodayJalaliKey, toPersianDigits } from '@/lib/jalali';
 import { cn } from '@/lib/utils';
 import { useMediaQuery } from '@/lib/device';
-import { extractQuickTokens } from '@/lib/quick-parser';
+import { extractQuickTokens } from '@/lib/taskParser';
 import { JalaliDatePicker } from '../calendar/LazyJalaliDatePicker';
 import { PriorityPickerSheet } from '../pickers/PriorityPickerSheet';
 import { BoxPickerSheet } from '../pickers/BoxPickerSheet';
@@ -29,8 +29,13 @@ import {
   RiCheckLine,
   RiCheckboxLine,
   RiCalendarLine,
+  RiCalendarEventLine,
+  RiFileTextLine,
+  RiFireLine,
   RiFlagLine,
   RiFlagFill,
+  RiMapPinLine,
+  RiTimeLine,
   RiPriceTag3Line,
   RiPushpinLine,
   RiPushpinFill,
@@ -66,7 +71,7 @@ interface QuickCaptureInputProps {
    */
   variant?: 'modal' | 'inline';
   /** Which composer the surface opens with. The popup is task-first. */
-  initialTab?: 'task' | 'note';
+  initialTab?: CaptureTab;
   /** A habit starts life as a repeating task; the caller can preset the rule. */
   initialRecurrenceRule?: string | null;
   /** Tighter spacing and typography for narrow calendar week columns. */
@@ -74,14 +79,13 @@ interface QuickCaptureInputProps {
   className?: string;
 }
 
-type CaptureTab = 'task' | 'note';
+export type CaptureTab = 'task' | 'note' | 'event' | 'habit';
 
 export const QuickCaptureInput: React.FC<QuickCaptureInputProps> = ({
   currentSelectedDateKey,
   onItemCreated,
   isOpen,
   onClose,
-  onOpen,
   defaultBoxId,
   initialTimeOfDay,
   initialTagIds,
@@ -95,6 +99,8 @@ export const QuickCaptureInput: React.FC<QuickCaptureInputProps> = ({
   const isActive = Boolean(isOpen) || isInline;
   const [activeTab, setActiveTab] = useState<CaptureTab>(initialTab);
   const [title, setTitle] = useState('');
+  // Tokens the user clicked to undo: they stay plain title words.
+  const [keptTokens, setKeptTokens] = useState<string[]>([]);
   const [description, setDescription] = useState('');
   const [dueDate, setDueDate] = useState<string | null>(currentSelectedDateKey);
   const [dueTime, setDueTime] = useState<string | null>(null);
@@ -104,6 +110,14 @@ export const QuickCaptureInput: React.FC<QuickCaptureInputProps> = ({
   const [recurrenceEndDate, setRecurrenceEndDate] = useState<string | null>(null);
   const [priority, setPriority] = useState<1 | 2 | 3 | undefined>(undefined);
   const [timeOfDay, setTimeOfDay] = useState<TimeOfDay>(initialTimeOfDay || 'anytime');
+  // Unified Event fields
+  const [eventStartTime, setEventStartTime] = useState('10:00');
+  const [eventEndTime, setEventEndTime] = useState('11:00');
+  const [eventLocation, setEventLocation] = useState('');
+  // Unified Habit fields
+  const [habitFreq, setHabitFreq] = useState<'daily' | 'workdays' | 'every_other_day' | 'custom'>('daily');
+  const [habitCustomDays, setHabitCustomDays] = useState<number[]>([0, 2, 4]);
+  const [habitTime, setHabitTime] = useState('');
   const [tagIds, setTagIds] = useState<string[]>(initialTagIds ?? []);
   const [tagsMap, setTagsMap] = useState<Record<string, Tag>>({});
   const [boxes, setBoxes] = useState<Box[]>([]);
@@ -171,8 +185,8 @@ export const QuickCaptureInput: React.FC<QuickCaptureInputProps> = ({
     if (activeTab !== 'task') {
       return { rawText: title, cleanTitle: title, tokens: [], tags: [] };
     }
-    return extractQuickTokens(title, currentSelectedDateKey);
-  }, [title, activeTab, currentSelectedDateKey]);
+    return extractQuickTokens(title, currentSelectedDateKey, { keep: keptTokens });
+  }, [title, activeTab, currentSelectedDateKey, keptTokens]);
 
   // Load tags and boxes
   useEffect(() => {
@@ -312,32 +326,11 @@ export const QuickCaptureInput: React.FC<QuickCaptureInputProps> = ({
     }
   }, [parsedResult, activeTab, currentSelectedDateKey, tagsMap, tagIds]);
 
-  // Global key bindings: 'N' to open, Escape to close
+  // Escape closes the composer (and its pickers first). Global shortcuts live
+  // in useGlobalShortcuts so no surface binds a second copy.
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      const isInput =
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable ||
-          Boolean(target.closest?.('[contenteditable="true"]')));
-
-      if (!isActive) {
-        if (
-          !e.ctrlKey &&
-          !e.altKey &&
-          !e.metaKey &&
-          (e.key === 'n' || e.key === 'N' || e.key === 'د' || e.code === 'KeyN') &&
-          !isInput
-        ) {
-          e.preventDefault();
-          onOpen?.();
-        }
-        return;
-      }
-
+      if (!isActive) return;
       if (e.key === 'Escape' || e.code === 'Escape') {
         // The composer can sit inside a dialog (e.g. the note editor). Escape
         // belongs to the composer while it is open, so the dialog stays put.
@@ -391,7 +384,6 @@ export const QuickCaptureInput: React.FC<QuickCaptureInputProps> = ({
     tagPickerOpen,
     tagSuggestQuery,
     commandPaletteQuery,
-    onOpen,
   ]);
 
   // Check cursor position for `#` and `/` triggers
@@ -500,6 +492,7 @@ export const QuickCaptureInput: React.FC<QuickCaptureInputProps> = ({
 
   const resetDraft = () => {
     setTitle('');
+    setKeptTokens([]);
     setDescription('');
     setPriority(undefined);
     setTagIds(initialTagIds ?? []);
@@ -518,6 +511,12 @@ export const QuickCaptureInput: React.FC<QuickCaptureInputProps> = ({
     setRecurrenceEndDate(null);
     setTimeOfDay(initialTimeOfDay || 'anytime');
     setTimeOfDayPickerOpen(false);
+    setEventStartTime('10:00');
+    setEventEndTime('11:00');
+    setEventLocation('');
+    setHabitFreq('daily');
+    setHabitCustomDays([0, 2, 4]);
+    setHabitTime('');
     setTagSuggestQuery(null);
     setCommandPaletteQuery(null);
     hadDateTokenRef.current = false;
@@ -539,6 +538,37 @@ export const QuickCaptureInput: React.FC<QuickCaptureInputProps> = ({
     }, 350);
   };
 
+  // Close modal cleanly on Escape when no nested picker is open
+  useEffect(() => {
+    if (isInline || !isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (
+        datePickerOpen ||
+        priorityPickerOpen ||
+        tagPickerOpen ||
+        boxPickerOpen ||
+        timeOfDayPickerOpen ||
+        reminderPickerOpen
+      ) {
+        return;
+      }
+      e.preventDefault();
+      handleClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    isInline,
+    isOpen,
+    datePickerOpen,
+    priorityPickerOpen,
+    tagPickerOpen,
+    boxPickerOpen,
+    timeOfDayPickerOpen,
+    reminderPickerOpen,
+  ]);
+
   const handleSubmit = async (e?: React.FormEvent) => {
     if (e) {
       e.preventDefault();
@@ -552,7 +582,9 @@ export const QuickCaptureInput: React.FC<QuickCaptureInputProps> = ({
     if (!rawInputVal) return;
 
     // Compute clean title (stripping regex tokens) and parsed properties
-    const tokensResult = extractQuickTokens(rawInputVal, currentSelectedDateKey);
+    const tokensResult = extractQuickTokens(rawInputVal, currentSelectedDateKey, {
+      keep: keptTokens,
+    });
     const finalCleanTitle = tokensResult.cleanTitle || rawInputVal;
 
     isSubmittingRef.current = true;
@@ -563,7 +595,9 @@ export const QuickCaptureInput: React.FC<QuickCaptureInputProps> = ({
         processed: true,
       });
 
-      const effectiveDueDate = dueDate || tokensResult.dueDate || currentSelectedDateKey;
+      // null means the user cleared the date on purpose: keep the task unscheduled.
+      const effectiveDueDate =
+        dueDate === null ? undefined : dueDate || tokensResult.dueDate || currentSelectedDateKey;
       const effectivePriority = priority !== undefined ? priority : tokensResult.priority;
 
       // Ensure any detected tags are created and added to tagIds
@@ -584,6 +618,7 @@ export const QuickCaptureInput: React.FC<QuickCaptureInputProps> = ({
 
       let createdId: string | undefined;
       if (activeTab === 'task') {
+        // (terminology: کار everywhere)
         playPencilWriteSound();
         const createdTask = await taskRepo.create({
           entry_id: entry.id,
@@ -592,8 +627,8 @@ export const QuickCaptureInput: React.FC<QuickCaptureInputProps> = ({
           description: description.trim(),
           status: 'open',
           due_date: effectiveDueDate,
-          due_time: dueTime || undefined,
-          duration_minutes: durationMinutes || undefined,
+          due_time: dueTime || tokensResult.time || undefined,
+          duration_minutes: durationMinutes || tokensResult.durationMinutes || undefined,
           recurrence_rule: recurrenceRule || undefined,
           recurrence_start_date: recurrenceStartDate || effectiveDueDate || undefined,
           recurrence_end_date: recurrenceEndDate || undefined,
@@ -606,9 +641,50 @@ export const QuickCaptureInput: React.FC<QuickCaptureInputProps> = ({
         createdId = createdTask?.id;
         toast.show(
           effectiveDueDate === todayKey
-            ? 'تسک به کارهای امروز اضافه شد'
-            : 'تسک جدید با موفقیت ایجاد شد'
+            ? 'کار به کارهای امروز اضافه شد'
+            : 'کار جدید با موفقیت ایجاد شد'
         );
+      } else if (activeTab === 'habit') {
+        playPencilWriteSound();
+        const habitRule =
+          habitFreq === 'custom' ? `weekdays:${habitCustomDays.join(',')}` : habitFreq;
+        const startDate = effectiveDueDate || todayKey;
+        const createdHabit = await taskRepo.create({
+          entry_id: entry.id,
+          box_id: selectedBox || null,
+          title: finalCleanTitle,
+          description: description.trim(),
+          status: 'open',
+          due_date: startDate,
+          due_time: habitTime.trim() || dueTime || tokensResult.time || undefined,
+          recurrence_rule: habitRule,
+          recurrence_start_date: startDate,
+          done_dates: [],
+          priority: effectivePriority,
+          tag_ids: finalTagIds,
+          pinned: isPinned,
+          reminder: reminder || undefined,
+          time_of_day: timeOfDay,
+        });
+        createdId = createdHabit?.id;
+        toast.show('عادت جدید با موفقیت ثبت شد');
+      } else if (activeTab === 'event') {
+        const eventDate = effectiveDueDate || todayKey;
+        const startAt = eventStartTime.trim() ? `${eventDate} ${eventStartTime.trim()}` : eventDate;
+        const endAt = eventEndTime.trim() ? `${eventDate} ${eventEndTime.trim()}` : undefined;
+        const createdEvent = await eventRepo.create({
+          entry_id: entry.id,
+          box_id: selectedBox || null,
+          title: finalCleanTitle,
+          start_at: startAt,
+          end_at: endAt,
+          location: eventLocation.trim() || undefined,
+          notes: description.trim() || undefined,
+          reminder: reminder || undefined,
+          tag_ids: finalTagIds,
+        });
+        createdId = createdEvent?.id;
+        toast.show('رویداد جدید در تقویم ثبت شد');
       } else {
         const bodyContent = description.trim();
         const createdNote = await noteRepo.create({
@@ -625,6 +701,11 @@ export const QuickCaptureInput: React.FC<QuickCaptureInputProps> = ({
         createdId = createdNote?.id;
         toast.show('یادداشت جدید با موفقیت ثبت شد');
       }
+
+      try {
+        window.dispatchEvent(new Event('task-updated'));
+        window.dispatchEvent(new Event('box:data-changed'));
+      } catch {}
 
       await onItemCreated(createdId);
       if (isInline) {
@@ -782,7 +863,46 @@ export const QuickCaptureInput: React.FC<QuickCaptureInputProps> = ({
           }`}
         >
           {/* Main Top Input Area */}
-          <div className={cn('flex-1 flex flex-col min-h-0', isInline ? 'pt-0.5' : 'pt-3')}>
+          <div className={cn('flex-1 flex flex-col min-h-0', isInline ? 'pt-0.5' : 'pt-2')}>
+            {/* Unified 4-Entity Switcher (Task / Note / Event / Habit) */}
+            {!isInline && (
+              <div
+                role="tablist"
+                aria-label="نوع مورد جدید"
+                className="mb-3 inline-flex w-fit items-center gap-1 rounded-xl border border-border/65 bg-secondary/40 p-1"
+              >
+                {(
+                  [
+                    { id: 'task', label: 'کار', icon: RiCheckboxLine },
+                    { id: 'note', label: 'یادداشت', icon: RiFileTextLine },
+                    { id: 'event', label: 'رویداد', icon: RiCalendarEventLine },
+                    { id: 'habit', label: 'عادت', icon: RiFireLine },
+                  ] as const
+                ).map((item) => {
+                  const Icon = item.icon;
+                  const active = activeTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setActiveTab(item.id)}
+                      className={cn(
+                        'flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11.5px] font-medium transition-all cursor-pointer',
+                        active
+                          ? 'bg-card text-foreground shadow-xs'
+                          : 'text-muted-foreground hover:text-foreground'
+                      )}
+                    >
+                      <Icon className="size-3.5" />
+                      <span>{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
             {/* Title Textarea Container with Mirrored Backdrop */}
             <div className="relative w-full">
               {/* Mirrored Backdrop for in-place token highlighting */}
@@ -856,6 +976,10 @@ export const QuickCaptureInput: React.FC<QuickCaptureInputProps> = ({
                     ? 'کار جدید…'
                     : activeTab === 'task'
                     ? 'چی کاره‌ای؟ (فردا، #تگ، p1، یا / را تایپ کنید)'
+                    : activeTab === 'event'
+                    ? 'عنوان رویداد (مثلاً: جلسه تیم محصول، قرار دندانپزشکی…)'
+                    : activeTab === 'habit'
+                    ? 'عنوان عادت (مثلاً: ورزش صبحگاهی، مطالعه ۲۰ دقیقه…)'
                     : 'چی تو ذهنته؟'
                 }
                 className={cn(
@@ -921,16 +1045,133 @@ export const QuickCaptureInput: React.FC<QuickCaptureInputProps> = ({
                   <span>استخراج شده:</span>
                 </span>
                 {parsedResult.tokens.map((tok, i) => (
-                  <span
+                  <button
                     key={i}
-                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium shrink-0 bg-muted text-muted-foreground border border-border/70 dark:bg-white/5 dark:border-white/10 dark:text-zinc-300"
+                    type="button"
+                    onClick={() => {
+                      const value = tok.text.trim();
+                      if (!value) return;
+                      setKeptTokens((prev) => (prev.includes(value) ? prev : [...prev, value]));
+                    }}
+                    title="برای نگه داشتن این کلمه در عنوان بزنید"
+                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium shrink-0 bg-muted text-muted-foreground border border-border/70 dark:bg-white/5 dark:border-white/10 dark:text-zinc-300 cursor-pointer transition-colors hover:bg-secondary"
                   >
                     <span>{tok.label || tok.text}</span>
-                  </span>
+                    <span aria-hidden className="text-[12px] leading-none opacity-60">×</span>
+                  </button>
                 ))}
                 <span className="text-[10px] text-muted-foreground/50 mr-auto shrink-0">
-                  (حذف از عنوان)
+                  (برای نگه داشتن بزنید)
                 </span>
+              </div>
+            )}
+
+            {/* Event Time & Location Row */}
+            {activeTab === 'event' && (
+              <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-border/60 bg-secondary/25 p-2.5">
+                <div className="flex items-center gap-1.5 rounded-lg border border-border/60 bg-background px-2.5 py-1 text-[11.5px]">
+                  <RiTimeLine className="size-3.5 text-muted-foreground" />
+                  <span className="text-muted-foreground">شروع</span>
+                  <input
+                    type="time"
+                    value={eventStartTime}
+                    onChange={(e) => setEventStartTime(e.target.value)}
+                    className="bg-transparent text-foreground outline-none"
+                    aria-label="ساعت شروع رویداد"
+                  />
+                </div>
+                <div className="flex items-center gap-1.5 rounded-lg border border-border/60 bg-background px-2.5 py-1 text-[11.5px]">
+                  <RiTimeLine className="size-3.5 text-muted-foreground" />
+                  <span className="text-muted-foreground">پایان</span>
+                  <input
+                    type="time"
+                    value={eventEndTime}
+                    onChange={(e) => setEventEndTime(e.target.value)}
+                    className="bg-transparent text-foreground outline-none"
+                    aria-label="ساعت پایان رویداد"
+                  />
+                </div>
+                <div className="flex flex-1 min-w-[140px] items-center gap-1.5 rounded-lg border border-border/60 bg-background px-2.5 py-1 text-[11.5px]">
+                  <RiMapPinLine className="size-3.5 shrink-0 text-muted-foreground" />
+                  <input
+                    type="text"
+                    value={eventLocation}
+                    onChange={(e) => setEventLocation(e.target.value)}
+                    placeholder="مکان یا لینک جلسه (اختیاری)"
+                    className="w-full bg-transparent text-foreground outline-none placeholder:text-muted-foreground/60"
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Habit Frequency & Time Row */}
+            {activeTab === 'habit' && (
+              <div className="mt-3 space-y-2 rounded-xl border border-border/60 bg-secondary/25 p-2.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      { id: 'daily', label: 'هر روز' },
+                      { id: 'workdays', label: 'روزهای کاری' },
+                      { id: 'every_other_day', label: 'یک روز در میان' },
+                      { id: 'custom', label: 'روزهای دلخواه' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setHabitFreq(opt.id)}
+                      className={cn(
+                        'rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer',
+                        habitFreq === opt.id
+                          ? 'border-primary bg-primary/10 text-foreground'
+                          : 'border-border/60 bg-background/60 text-muted-foreground hover:text-foreground'
+                      )}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                  <div className="ms-auto flex items-center gap-1 rounded-lg border border-border/60 bg-background px-2 py-1 text-[11px]">
+                    <RiTimeLine className="size-3.5 text-muted-foreground" />
+                    <input
+                      type="time"
+                      value={habitTime}
+                      onChange={(e) => setHabitTime(e.target.value)}
+                      className="bg-transparent text-foreground outline-none"
+                      aria-label="ساعت عادت"
+                    />
+                  </div>
+                </div>
+                {habitFreq === 'custom' && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {PERSIAN_WEEKDAYS.map((day) => {
+                      const active = habitCustomDays.includes(day.id);
+                      return (
+                        <button
+                          key={day.id}
+                          type="button"
+                          title={day.name}
+                          onClick={() =>
+                            setHabitCustomDays((prev) =>
+                              prev.includes(day.id)
+                                ? prev.length > 1
+                                  ? prev.filter((d) => d !== day.id)
+                                  : prev
+                                : [...prev, day.id].sort((a, b) => a - b)
+                            )
+                          }
+                          className={cn(
+                            'flex size-7 items-center justify-center rounded-lg border text-[11.5px] font-medium transition-colors cursor-pointer',
+                            active
+                              ? 'border-primary bg-primary text-primary-foreground'
+                              : 'border-border/60 bg-background text-muted-foreground hover:text-foreground'
+                          )}
+                        >
+                          {day.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
 
@@ -1276,7 +1517,7 @@ export const QuickCaptureInput: React.FC<QuickCaptureInputProps> = ({
                       'inline-flex shrink-0 items-center gap-1 rounded-full bg-primary font-semibold text-primary-foreground shadow-xs transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-30 active:scale-95 cursor-pointer',
                       compact ? 'h-7 px-2.5 text-[11px]' : 'h-8 gap-1.5 px-3.5 text-xs'
                     )}
-                    title="افزودن تسک"
+                    title="افزودن کار"
                   >
                     <RiCheckLine className={cn('stroke-[2.5]', compact ? 'size-3' : 'size-3.5')} />
                     افزودن
@@ -1306,7 +1547,7 @@ export const QuickCaptureInput: React.FC<QuickCaptureInputProps> = ({
                     type="submit"
                     disabled={!title.trim()}
                     className="size-9 rounded-full bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center shadow-xs transition-colors cursor-pointer active:scale-95"
-                    title="ایجاد تسک"
+                    title="ایجاد کار"
                   >
                     <RiCheckLine className="size-4 stroke-[2.5]" />
                   </button>
@@ -1433,20 +1674,19 @@ export const QuickCaptureInput: React.FC<QuickCaptureInputProps> = ({
     );
   }
 
-  const portalTarget =
-    typeof document !== 'undefined'
-      ? isNoteFullscreen
-        ? document.body
-        : getOverlayPortalTarget()
-      : null;
+  const portalTarget = typeof document !== 'undefined' ? document.body : null;
   if (!portalTarget) return null;
 
   return createPortal(
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="افزودن مورد جدید"
+      data-overlay-root="true"
       className={
         isNoteFullscreen
-          ? 'fixed inset-0 z-[100] w-screen h-screen flex flex-col bg-black/65 sm:backdrop-blur-xs select-none'
-          : `absolute inset-0 z-50 flex flex-col justify-end bg-black/60 select-none sm:items-center sm:justify-center sm:p-6 sm:backdrop-blur-xs ${
+          ? 'fixed inset-0 z-[220] w-screen h-screen flex flex-col bg-black/65 sm:backdrop-blur-xs select-none'
+          : `fixed inset-0 z-[220] flex flex-col justify-end bg-black/55 select-none sm:items-center sm:justify-center sm:p-6 sm:backdrop-blur-xs ${
               isClosing ? 'animate-panel-backdrop-out' : 'animate-panel-backdrop-in'
             }`
       }

@@ -26,6 +26,8 @@ interface CalendarHeaderProps {
   onModeChange: (mode: CalendarViewMode) => void;
   onPickMonth: (jm: number, jy: number) => void;
   onOpenAdd?: () => void;
+  hideWeekends?: boolean;
+  onToggleWeekends?: () => void;
 }
 
 const MODES: Array<{
@@ -35,6 +37,8 @@ const MODES: Array<{
 }> = [
   { key: '3day', label: '۳ روزه', icon: RiCalendar2Line },
   { key: 'week', label: 'هفته', icon: RiCalendar2Line },
+  { key: '2week', label: '۲ هفته', icon: RiGridLine },
+  { key: '4week', label: '۴ هفته', icon: RiGridLine },
   { key: 'month', label: 'ماه', icon: RiGridLine },
   { key: 'year', label: 'سال', icon: RiLayoutGridLine },
 ];
@@ -42,6 +46,9 @@ const MODES: Array<{
 const NAV_LABELS: Record<CalendarViewMode, { prev: string; next: string }> = {
   '3day': { prev: '۳ روز قبل', next: '۳ روز بعد' },
   week: { prev: 'هفته قبل', next: 'هفته بعد' },
+  '2week': { prev: '۲ هفته قبل', next: '۲ هفته بعد' },
+  '3week': { prev: '۳ هفته قبل', next: '۳ هفته بعد' },
+  '4week': { prev: '۴ هفته قبل', next: '۴ هفته بعد' },
   month: { prev: 'ماه قبل', next: 'ماه بعد' },
   year: { prev: 'سال قبل', next: 'سال بعد' },
 };
@@ -63,6 +70,8 @@ export const CalendarHeader: React.FC<CalendarHeaderProps> = ({
   onModeChange,
   onPickMonth,
   onOpenAdd,
+  hideWeekends = false,
+  onToggleWeekends,
 }) => {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerYear, setPickerYear] = useState(currentYear);
@@ -173,6 +182,22 @@ export const CalendarHeader: React.FC<CalendarHeaderProps> = ({
           onChange={onModeChange}
           ariaLabel="نمای تقویم"
         />
+
+        {onToggleWeekends && (mode === 'week' || mode === '2week' || mode === '3week' || mode === '4week') && (
+          <button
+            type="button"
+            onClick={onToggleWeekends}
+            title={hideWeekends ? 'نمایش پنج‌شنبه و جمعه' : 'مخفی کردن پنج‌شنبه و جمعه'}
+            className={cn(
+              'hidden h-8 items-center rounded-full px-2.5 text-[11px] font-medium transition-colors cursor-pointer md:flex',
+              hideWeekends
+                ? 'bg-primary/15 text-primary'
+                : 'bg-secondary/70 text-muted-foreground hover:bg-secondary hover:text-foreground'
+            )}
+          >
+            {hideWeekends ? 'بدون آخر هفته' : 'آخر هفته'}
+          </button>
+        )}
 
         <button
           type="button"

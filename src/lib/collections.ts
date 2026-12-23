@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { toPersianDigits } from './jalali';
+import { db } from './db/dexie';
 
 export type CollectionPropertyType =
   | 'price'
@@ -324,9 +325,58 @@ export function saveCollections(items: CollectionItem[]): void {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
   } catch {}
+  // Mirror to Dexie collections_store for durable offline storage
+  void db.collections_store
+    .bulkPut(
+      items.map((col) => ({
+        id: col.id,
+        payload: JSON.stringify(col),
+        updated_at: col.updatedAt || new Date().toISOString(),
+      }))
+    )
+    .then(async () => {
+      const keepIds = new Set(items.map((c) => c.id));
+      const all = await db.collections_store.toArray();
+      const stale = all.filter((r) => !keepIds.has(r.id)).map((r) => r.id);
+      if (stale.length) await db.collections_store.bulkDelete(stale);
+    })
+    .catch(() => {});
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent(EVENT_NAME, { detail: items }));
   }
+}
+
+/**
+ * Exports a collection as a UTF-8 BOM CSV file compatible with Persian Excel.
+ */
+export function exportCollectionToCsv(col: CollectionItem): void {
+  const esc = (v: unknown) => {
+    const s = String(v ?? '').replace(/"/g, '""');
+    return `"${s}"`;
+  };
+  const headers = ['عنوان', ...col.properties.map((p) => p.name), 'یادداشت'];
+  const rows = col.entries.map((entry) => [
+    esc(entry.title),
+    ...col.properties.map((prop) => {
+      const val = entry.values[prop.id];
+      if (prop.type === 'select' && prop.options) {
+        const opt = prop.options.find((o) => o.id === val);
+        return esc(opt?.label ?? val ?? '');
+      }
+      return esc(val ?? '');
+    }),
+    esc(entry.notes ?? ''),
+  ]);
+  const csv = '\uFEFF' + [headers.map(esc).join(','), ...rows.map((r) => r.join(','))].join('\r\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${col.title || 'collection'}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
 }
 
 export function useCollections(): {
@@ -339,6 +389,30 @@ export function useCollections(): {
   const [collections, setCollections] = useState<CollectionItem[]>(() => getStoredCollections());
 
   useEffect(() => {
+    // Hydrate from Dexie if present, or migrate existing localStorage data once
+    void db.collections_store
+      .toArray()
+      .then((records) => {
+        if (records.length > 0) {
+          const parsed: CollectionItem[] = [];
+          for (const rec of records) {
+            try {
+              parsed.push(JSON.parse(rec.payload) as CollectionItem);
+            } catch {}
+          }
+          if (parsed.length > 0) {
+            setCollections(parsed);
+            try {
+              localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed));
+            } catch {}
+          }
+        } else {
+          const local = getStoredCollections();
+          if (local.length > 0) saveCollections(local);
+        }
+      })
+      .catch(() => {});
+
     const onChange = (e: Event) => {
       const detail = (e as CustomEvent<CollectionItem[]>).detail;
       if (Array.isArray(detail)) setCollections(detail);

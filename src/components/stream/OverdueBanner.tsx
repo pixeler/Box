@@ -17,6 +17,7 @@ import {
   toPersianDigits,
 } from '@/lib/jalali';
 import { setupDragCardGhost } from '@/lib/drag';
+import { setTaskDragData } from '@/lib/taskDrag';
 import { toast } from '@/lib/toast';
 import {
   DropdownMenu,
@@ -199,9 +200,7 @@ export const OverdueBanner: React.FC<OverdueBannerProps> = ({
   };
 
   const handleTaskDragStart = (e: React.DragEvent, task: Task) => {
-    e.dataTransfer.effectAllowed = 'move';
-    e.dataTransfer.setData('text/plain', `migrate:${task.id}`);
-    e.dataTransfer.setData('application/x-task-id', task.id);
+    setTaskDragData(e, task.id, { migrate: true });
     try {
       e.dataTransfer.setData(
         'application/json',

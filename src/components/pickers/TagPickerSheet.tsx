@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { getOverlayPortalTarget } from '@/lib/overlay';
+import { getOverlayPortalTarget } from '@/lib/overlayLayer';
 import type { Tag } from '@/types/models';
 import { tagRepo } from '@/repositories';
 import { PickerPopover, type PickerAnchor } from './PickerPopover';

@@ -5,6 +5,7 @@ import { toast } from '@/lib/toast';
 import { toPersianDigits } from '@/lib/jalali';
 import { cn } from '@/lib/utils';
 import { TaskItemRow } from '@/components/stream/TaskItemRow';
+import { TaskComposer } from '@/components/tasks/TaskComposer';
 import { boxBoardColumns, defaultBoardColumns, projectTasksOf } from '@/lib/projectProgress';
 import {
   RiAddLine,
@@ -47,7 +48,6 @@ export const ProjectBoard: React.FC<ProjectBoardProps> = ({
   const projectTasks = useMemo(() => projectTasksOf(box, tasks, boxes), [box, tasks, boxes]);
 
   const [addingTaskTo, setAddingTaskTo] = useState<string | null>(null);
-  const [taskDraft, setTaskDraft] = useState('');
   const [newColumnOpen, setNewColumnOpen] = useState(false);
   const [columnDraft, setColumnDraft] = useState('');
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -129,29 +129,6 @@ export const ProjectBoard: React.FC<ProjectBoardProps> = ({
           : { ...item, is_done: false }
       )
     );
-  };
-
-  const addTask = async (column: BoardColumn) => {
-    const title = taskDraft.trim();
-    if (!title) return;
-    try {
-      await taskRepo.create({
-        entry_id: null,
-        box_id: box.id,
-        title,
-        status: 'open',
-        time_of_day: 'anytime',
-        tag_ids: [],
-        subtasks: [],
-        board_column_id: column.id,
-      });
-      setTaskDraft('');
-      setAddingTaskTo(null);
-      onChanged();
-    } catch (error) {
-      console.error('Failed to add a board card:', error);
-      toast.error('ساخت کارت انجام نشد');
-    }
   };
 
   const moveTask = async (taskId: string, column: BoardColumn) => {
@@ -314,35 +291,32 @@ export const ProjectBoard: React.FC<ProjectBoardProps> = ({
                 ))}
 
                 {addingTaskTo === column.id ? (
-                  <form
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      void addTask(column);
+                  <div
+                    onKeyDownCapture={(event) => {
+                      if (event.key === 'Escape') {
+                        event.preventDefault();
+                        setAddingTaskTo(null);
+                      }
                     }}
                   >
-                    <input
+                    <TaskComposer
+                      variant="bar"
                       autoFocus
-                      value={taskDraft}
-                      onChange={(event) => setTaskDraft(event.target.value)}
-                      onBlur={() => {
-                        if (!taskDraft.trim()) setAddingTaskTo(null);
+                      defaultBoxId={box.id}
+                      taskDefaults={{ board_column_id: column.id, time_of_day: 'anytime' }}
+                      placeholder="عنوان کارت… (امروز، #برچسب، !)"
+                      className="px-2 py-1.5"
+                      onCreated={() => {
+                        setAddingTaskTo(null);
+                        onChanged();
                       }}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Escape') {
-                          setAddingTaskTo(null);
-                          setTaskDraft('');
-                        }
-                      }}
-                      placeholder="عنوان کارت…"
-                      className="w-full rounded-md border border-border/70 bg-background px-2 py-1.5 text-[11.5px] text-foreground outline-none placeholder:text-muted-foreground/50 focus:border-foreground/30"
                     />
-                  </form>
+                  </div>
                 ) : (
                   <button
                     type="button"
                     onClick={() => {
                       setAddingTaskTo(column.id);
-                      setTaskDraft('');
                     }}
                     className="flex w-full items-center gap-1 rounded-md px-1 py-1 text-[10.5px] text-muted-foreground transition-colors hover:bg-foreground/[0.04] hover:text-foreground"
                   >

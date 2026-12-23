@@ -43,7 +43,7 @@ const ContextMenuSubContent = React.forwardRef<
       ref={ref}
       sideOffset={sideOffset}
       className={cn(
-        'z-50 min-w-[9.5rem] overflow-hidden rounded-[10px] border border-border/80 bg-popover p-1 text-[12.5px] text-popover-foreground shadow-2xl font-sans',
+        'z-[var(--z-popover)] min-w-[9.5rem] overflow-hidden rounded-[10px] border border-border/80 bg-popover p-1 text-[12.5px] text-popover-foreground shadow-2xl font-sans',
         className
       )}
       {...props}
@@ -62,7 +62,7 @@ const ContextMenuContent = React.forwardRef<
     <ContextMenuPrimitive.Content
       ref={ref}
       className={cn(
-        'z-50 min-w-[9.5rem] overflow-hidden rounded-[10px] border border-border/80 bg-popover p-1 text-[12.5px] text-popover-foreground shadow-2xl font-sans',
+        'z-[var(--z-popover)] min-w-[9.5rem] overflow-hidden rounded-[10px] border border-border/80 bg-popover p-1 text-[12.5px] text-popover-foreground shadow-2xl font-sans',
         className
       )}
       {...props}

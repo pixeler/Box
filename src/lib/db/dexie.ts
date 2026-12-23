@@ -1,5 +1,18 @@
 import Dexie, { type EntityTable } from 'dexie';
-import type { Entry, Task, EventItem, Note, Habit, Tag, Relation, Box, FocusSession, DocumentVersion } from '@/types/models';
+import type {
+  Entry,
+  Task,
+  EventItem,
+  Note,
+  Habit,
+  Tag,
+  Relation,
+  Box,
+  FocusSession,
+  DocumentVersion,
+  CustomView,
+  StoredCollectionRecord,
+} from '@/types/models';
 import { DEMO_DB_NAME, isDemoMode } from '@/lib/demoMode';
 
 export interface UserSettingRecord {
@@ -19,6 +32,8 @@ export class SecondBrainDatabase extends Dexie {
   boxes!: EntityTable<Box, 'id'>;
   focus_sessions!: EntityTable<FocusSession, 'id'>;
   document_versions!: EntityTable<DocumentVersion, 'id'>;
+  custom_views!: EntityTable<CustomView, 'id'>;
+  collections_store!: EntityTable<StoredCollectionRecord, 'id'>;
 
   constructor(name: string = isDemoMode() ? DEMO_DB_NAME : 'SecondBrainDB') {
     super(name);
@@ -60,6 +75,12 @@ export class SecondBrainDatabase extends Dexie {
     // A tag carries its own look now: description, colour, cover and pin.
     this.version(7).stores({
       tags: 'id, name, source, pinned, created_at',
+    });
+
+    // Custom Views + Dexie-backed Collections store
+    this.version(8).stores({
+      custom_views: 'id, scope, scope_id, pinned_to_sidebar, updated_at',
+      collections_store: 'id, updated_at',
     });
   }
 }

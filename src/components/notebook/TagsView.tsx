@@ -76,9 +76,7 @@ export const TagsView: React.FC = () => {
     tagsMap,
     boxNotesCountMap,
     setCurrentFolderId,
-    setEditingNote,
-    setNoteEditModalOpen,
-    setNoteViewModeOverride,
+    openNoteInPage,
     loadData,
   } = useNotebook();
   const { route } = useRoute();
@@ -275,9 +273,7 @@ export const TagsView: React.FC = () => {
 
   const openNote = (note: Note) => {
     setCurrentFolderId(note.box_id ?? null);
-    setEditingNote(note);
-    setNoteViewModeOverride('fullscreen');
-    setNoteEditModalOpen(true);
+    openNoteInPage(note);
   };
 
   const togglePin = async (tag: Tag) => {

@@ -315,7 +315,7 @@ export const DailyGoalCelebration: React.FC<DailyGoalCelebrationProps> = ({
   return (
     <canvas
       ref={canvasRef}
-      className="fixed inset-0 pointer-events-none z-[9999]"
+      className="fixed inset-0 pointer-events-none z-[var(--z-critical)]"
     />
   );
 };

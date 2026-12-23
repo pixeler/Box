@@ -19,14 +19,17 @@ import { isTaskOccurringOnDate } from '@/lib/recurrence';
 import { getHolidaysForDate } from '@/lib/holidays';
 import { cn, getTaskPencilPattern } from '@/lib/utils';
 import { toast } from '@/lib/toast';
+import { getTaskDragId, setTaskDragData } from '@/lib/taskDrag';
 import { TaskItemRow } from '@/components/stream/TaskItemRow';
 import { TaskEditModal } from '@/components/task/TaskEditModal';
+import { useSidePanelOptional } from '@/components/shell/SidePanelContext';
 import { QuickCaptureInput } from '@/components/capture/QuickCaptureInput';
 import { TIME_OF_DAY_SECTIONS } from '@/components/stream/timeOfDayConfig';
 import { useIsMobile } from '@/lib/device';
 import { CalendarHeader } from './CalendarHeader';
 import { CalendarAddRow } from './CalendarAddRow';
 import { CalendarMonthView } from './CalendarMonthView';
+import { CalendarMultiWeekView } from './CalendarMultiWeekView';
 import { CalendarYearView } from './CalendarYearView';
 import { CalendarThreeDayView } from './CalendarThreeDayView';
 import type { CalendarViewMode } from './calendarUtils';
@@ -130,6 +133,22 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   mode,
 }) => {
   const [viewMode, setViewMode] = useState<CalendarViewMode>(mode ?? '3day');
+  const [hideWeekends, setHideWeekends] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('box:calendar_hide_weekends') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const toggleWeekends = () => {
+    setHideWeekends((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('box:calendar_hide_weekends', String(next));
+      } catch {}
+      return next;
+    });
+  };
   const [currentDateKey, setCurrentDateKey] = useState<string>(
     () => selectedDateKey || getTodayJalaliKey()
   );
@@ -148,6 +167,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     currentDuration: number;
   } | null>(null);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
+  const sidePanel = useSidePanelOptional();
   const [weekComposer, setWeekComposer] = useState<{
     dateKey: string;
     timeOfDay: TimeOfDay;
@@ -285,7 +305,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           toast.show(`مدت زمان به ${toPersianDigits(formatDurationPersian(finalDuration))} تنظیم شد`);
         } catch (error) {
           console.error('Failed to update task duration', error);
-          toast.error('خطا در تغییر مدت زمان تسک');
+          toast.error('خطا در تغییر مدت زمان کار');
         }
       }
     };
@@ -471,6 +491,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     if (viewMode === 'week') {
       return formatWeekRange(weekDays);
     }
+    if (viewMode === '2week' || viewMode === '3week' || viewMode === '4week') {
+      const count = viewMode === '2week' ? 2 : viewMode === '3week' ? 3 : 4;
+      return `${PERSIAN_MONTH_NAMES[parsedCurrent.jm - 1]} (${toPersianDigits(count)} هفته)`;
+    }
     if (viewMode === 'month') {
       return `${PERSIAN_MONTH_NAMES[parsedCurrent.jm - 1]} ${toPersianDigits(
         parsedCurrent.jy
@@ -485,6 +509,10 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     }
     if (viewMode === 'week') {
       return getWeekOfMonthLabel(weekDays);
+    }
+    if (viewMode === '2week' || viewMode === '3week' || viewMode === '4week') {
+      const count = viewMode === '2week' ? 2 : viewMode === '3week' ? 3 : 4;
+      return `برنامهٔ ${toPersianDigits(count)} هفته${hideWeekends ? ' (بدون آخر هفته)' : ''}`;
     }
     if (viewMode === 'month') {
       return `${toPersianDigits(
@@ -530,6 +558,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     animatePeriodShift('prev');
     if (viewMode === '3day') {
       setCurrentDateKey(addJalaliDays(currentDateKey, -3));
+    } else if (viewMode === '2week' || viewMode === '3week' || viewMode === '4week') {
+      const days = viewMode === '2week' ? 14 : viewMode === '3week' ? 21 : 28;
+      setCurrentDateKey(addJalaliDays(currentDateKey, -days));
     } else if (viewMode === 'week') {
       const date = jalaliToDate(parsedCurrent.jy, parsedCurrent.jm, parsedCurrent.jd);
       date.setDate(date.getDate() - 7);
@@ -549,6 +580,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     animatePeriodShift('next');
     if (viewMode === '3day') {
       setCurrentDateKey(addJalaliDays(currentDateKey, 3));
+    } else if (viewMode === '2week' || viewMode === '3week' || viewMode === '4week') {
+      const days = viewMode === '2week' ? 14 : viewMode === '3week' ? 21 : 28;
+      setCurrentDateKey(addJalaliDays(currentDateKey, days));
     } else if (viewMode === 'week') {
       const date = jalaliToDate(parsedCurrent.jy, parsedCurrent.jm, parsedCurrent.jd);
       date.setDate(date.getDate() + 7);
@@ -572,8 +606,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   }, [todayKey, viewMode, scrollTimelineToNow, isMobile, enableDaySections]);
 
   const handleTaskDragStart = (e: React.DragEvent, taskId: string) => {
-    e.dataTransfer.setData('text/plain', taskId);
-    e.dataTransfer.effectAllowed = 'move';
+    setTaskDragData(e, taskId);
     setDraggedTaskId(taskId);
   };
 
@@ -593,7 +626,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     options?: { timeOfDay?: TimeOfDay; hour?: number }
   ) => {
     e.preventDefault();
-    const taskId = e.dataTransfer.getData('text/plain') || draggedTaskId;
+    const taskId = getTaskDragId(e) || draggedTaskId;
     setDragOverCell(null);
     setDraggedTaskId(null);
 
@@ -623,11 +656,15 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         patch.time_of_day = undefined;
       }
 
-      if (task.recurrence_rule && task.recurrence_rule !== 'none') {
+            if (task.recurrence_rule && task.recurrence_rule !== 'none') {
         patch.recurrence_start_date = targetDateKey;
+        await taskRepo.update(taskId, patch);
+      } else {
+        await taskRepo.migrate(taskId, targetDateKey);
+        const rest = { ...patch };
+        delete rest.due_date;
+        if (Object.keys(rest).length > 0) await taskRepo.update(taskId, rest);
       }
-
-      await taskRepo.update(taskId, patch);
       await loadCalendarData();
       onTaskChanged?.();
       toast.show(`کار به تاریخ ${toPersianDigits(targetDateKey)} منتقل شد`);
@@ -668,6 +705,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         onToday={handleToday}
         onModeChange={handleModeChange}
         onPickMonth={handlePickMonth}
+        hideWeekends={hideWeekends}
+        onToggleWeekends={toggleWeekends}
         onOpenAdd={
           viewMode === 'week'
             ? () => {
@@ -1140,7 +1179,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                                 key={task.id}
                                 draggable={!resizingTask}
                                 onDragStart={(e) => handleTaskDragStart(e, task.id)}
-                                onClick={() => setEditingTask(task)}
+                                onClick={() => {
+                                  if (!sidePanel?.openTaskTab(task)) {
+                                    setEditingTask(task);
+                                  }
+                                }}
                                 style={{ top: `${topPx}px`, height: `${heightPx}px` }}
                                 className={cn(
                                   'group/task absolute inset-x-1 z-10 flex flex-col justify-between overflow-hidden rounded-md border text-xs shadow-xs transition-shadow cursor-pointer select-none',
@@ -1255,6 +1298,44 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             </div>
             )}
           </div>
+        )}
+
+        {(viewMode === '2week' || viewMode === '3week' || viewMode === '4week') && (
+          <CalendarMultiWeekView
+            weeks={viewMode === '2week' ? 2 : viewMode === '3week' ? 3 : 4}
+            anchorDateKey={currentDateKey}
+            hideWeekends={hideWeekends}
+            tasks={tasks}
+            events={events}
+            onSelectDate={openDay}
+            onOpenTask={(t) => {
+              if (typeof window !== 'undefined' && window.matchMedia?.('(min-width: 1024px)').matches) {
+                window.dispatchEvent(new CustomEvent('box:open-task-panel', { detail: t }));
+              } else {
+                openDay(extractDateOnly(t.due_date || currentDateKey) || currentDateKey);
+              }
+            }}
+            onToggleTask={(t, dateKey) => {
+              void taskRepo.toggleDone(t.id, dateKey).then(() => {
+                void loadCalendarData();
+                onTaskChanged?.();
+              });
+            }}
+            onDropTask={(taskId, dateKey) => {
+              void taskRepo.update(taskId, { due_date: dateKey }).then(() => {
+                void loadCalendarData();
+                onTaskChanged?.();
+              });
+            }}
+            onDropNewItem={(dateKey, itemType) => {
+              onSelectDate(dateKey);
+              window.dispatchEvent(
+                new CustomEvent('box:open-quick-capture', {
+                  detail: { tab: itemType, dateKey },
+                })
+              );
+            }}
+          />
         )}
 
         {viewMode === 'month' && (

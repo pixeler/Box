@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { getOverlayPortalTarget } from '@/lib/overlay';
+import { getOverlayPortalTarget } from '@/lib/overlayLayer';
 import { PickerPopover, type PickerAnchor } from './PickerPopover';
 import {
   RiTimeLine,
@@ -25,8 +25,8 @@ interface ReminderPickerSheetProps {
 const PRESET_REMINDERS = [
   {
     id: 'at_time',
-    label: 'سر موعد تسک',
-    subtitle: 'دقیقاً در ساعت یا روز مشخص‌شده برای تسک',
+    label: 'سر موعد کار',
+    subtitle: 'دقیقاً در ساعت یا روز مشخص‌شده برای کار',
   },
   {
     id: '10_before',
@@ -240,7 +240,7 @@ export const ReminderPickerSheet: React.FC<ReminderPickerSheetProps> = ({
               className="w-full flex items-center justify-center gap-2 p-2.5 rounded-2xl text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
             >
               <RiDeleteBinLine className="w-4 h-4" />
-              <span>حذف یادآور تسک</span>
+              <span>حذف یادآور کار</span>
             </button>
           </div>
         )}

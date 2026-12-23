@@ -6,9 +6,14 @@ import {
   jalaliToDate,
   getIranianDayOfWeek,
 } from './jalali';
-
 import type { TimeOfDay } from '@/types/models';
 
+/**
+ * One parser for every task input in the app. It understands the Persian and
+ * English inline tokens (`امروز`, `فردا`, `@today`, `#برچسب`, `!!`, `~۳۰د`,
+ * `ساعت ۱۴:۳۰`, `صبح`, weekdays), returns exact spans for highlighting, and
+ * can skip tokens the user asked to keep as plain title text.
+ */
 export interface ParsedQuickEntry {
   rawText: string;
   cleanTitle: string;
@@ -25,7 +30,7 @@ export interface ParsedQuickEntry {
 export interface HighlightSpan {
   start: number;
   end: number;
-  type: 'date' | 'priority' | 'tag' | 'time' | 'timeOfDay';
+  type: 'date' | 'priority' | 'tag' | 'time' | 'timeOfDay' | 'duration';
   text: string;
   label?: string;
   value?: any;
@@ -40,6 +45,24 @@ export interface QuickTokensResult {
   tags: string[];
   time?: string;
   timeOfDay?: TimeOfDay;
+  durationMinutes?: number;
+}
+
+/** The compact parser result used by quick-add rows and project forms. */
+export interface ParsedQuickTask {
+  cleanTitle: string;
+  /** Only set when a date token was actually written (not a fallback). */
+  dueDate?: string;
+  priority?: 1 | 2 | 3;
+  durationMinutes?: number;
+  tagNames: string[];
+  time?: string;
+  timeOfDay?: TimeOfDay;
+}
+
+export interface ExtractOptions {
+  /** Token texts (exact) the user chose to keep in the title. */
+  keep?: string[];
 }
 
 const ACTION_VERBS_REGEX =
@@ -60,6 +83,23 @@ const WEEKDAY_MAP: Record<string, number> = {
   جمعه: 6,
 };
 
+const PERSIAN_DIGIT_MAP: Record<string, string> = {
+  '۰': '0',
+  '۱': '1',
+  '۲': '2',
+  '۳': '3',
+  '۴': '4',
+  '۵': '5',
+  '۶': '6',
+  '۷': '7',
+  '۸': '8',
+  '۹': '9',
+};
+
+function toAsciiDigits(str: string): string {
+  return str.replace(/[۰-۹]/g, (d) => PERSIAN_DIGIT_MAP[d] ?? d);
+}
+
 function getNextWeekdayDate(baseKey: string, targetIranianDay: number): string {
   const curJ = parseJalaliKey(baseKey);
   const curDate = jalaliToDate(curJ.jy, curJ.jm, curJ.jd);
@@ -73,7 +113,8 @@ function getNextWeekdayDate(baseKey: string, targetIranianDay: number): string {
  */
 export function extractQuickTokens(
   text: string,
-  currentSelectedDate?: string
+  currentSelectedDate?: string,
+  options?: ExtractOptions
 ): QuickTokensResult {
   if (!text) {
     return {
@@ -84,10 +125,12 @@ export function extractQuickTokens(
     };
   }
 
+  const keep = options?.keep ?? [];
   const todayKey = getTodayJalaliKey();
   let detectedDueDate: string | undefined = undefined;
   let detectedPriority: 1 | 2 | 3 | undefined = undefined;
   let detectedTime: string | undefined = undefined;
+  let detectedDuration: number | undefined = undefined;
   const detectedTags: string[] = [];
 
   const foundSpans: HighlightSpan[] = [];
@@ -117,6 +160,9 @@ export function extractQuickTokens(
         endIndex = startIndex + tokenText.length;
       }
 
+      // An undone chip stays plain title text: no span, no side effect.
+      if (keep.includes(tokenText.trim())) continue;
+
       const res = handler(m);
       if (res) {
         foundSpans.push({
@@ -141,21 +187,21 @@ export function extractQuickTokens(
     return { value: cleanTag, label: `#${cleanTag}` };
   });
 
-  // 2. Priority: p1/p2/p3 or !1/!2/!3 or !فوری/!متوسط/!کم
+  // 2. Priority: p1/p2/p3, !1/!2/!3, !!!/!!/!, !فوری/!مهم/!متوسط/!کم
   scanPattern(
-    /(?:^|[\s])(!{1,3}|![123]|![فوریزاید]+|!متوسط|!کم|[pP][123])(?=$|[\s،,])/gu,
+    /(?:^|[\s])(!{1,3}|![123]|![فوریزیادمهم‌]+|!متوسط|!کم|[pP][123])(?=$|[\s،,])/gu,
     'priority',
     (m) => {
       const token = (m[1] || m[0]).trim();
       let p: 1 | 2 | 3 = 1;
       let label = 'کم';
-      if (/!{3}|!3|!(?:فوری|زیاد)|[pP]1/.test(token)) {
+      if (/^!{3}$|^!3$|^!(?:فوری|زیاد)$|^[pP]1$/.test(token)) {
         p = 3;
         label = 'فوری (P1)';
-      } else if (/!{2}|!2|!متوسط|[pP]2/.test(token)) {
+      } else if (/^!{2}$|^!2$|^!متوسط$|^!مهم$|^[pP]2$/.test(token)) {
         p = 2;
         label = 'متوسط (P2)';
-      } else if (/!{1}|!1|!کم|[pP]3/.test(token)) {
+      } else if (/^!$|^!1$|^!کم$|^[pP]3$/.test(token)) {
         p = 1;
         label = 'کم (P3)';
       }
@@ -164,16 +210,32 @@ export function extractQuickTokens(
     }
   );
 
-  // 3. Time: ساعت N:MM or ساعت N
+  // 3. Duration: ~30m, ~۳۰د, ~1h, ~۲س
   scanPattern(
-    /(?:^|[\s])((?:ساعت\s*)\d{1,2}(?::\d{2})?)(?=$|[\s،,])/giu,
+    /(?:^|[\s])(~[0-9۰-۹]+\s*(?:m|min|د|دقیقه|h|hr|س|ساعت)?)(?=$|[\s،,])/giu,
+    'duration',
+    (m) => {
+      const token = (m[1] || m[0]).trim();
+      const parts = token.match(/^~([0-9۰-۹]+)\s*(m|min|د|دقیقه|h|hr|س|ساعت)?$/i);
+      if (!parts) return null;
+      const n = parseInt(toAsciiDigits(parts[1]), 10);
+      if (!Number.isFinite(n) || n <= 0) return null;
+      const isHours = Boolean(parts[2] && /^(h|hr|س|ساعت)$/i.test(parts[2]));
+      detectedDuration = isHours ? n * 60 : n;
+      return { value: detectedDuration, label: `${n} ${isHours ? 'ساعت' : 'دقیقه'}` };
+    }
+  );
+
+  // 4. Time: ساعت N:MM or ساعت N
+  scanPattern(
+    /(?:^|[\s])((?:ساعت\s*)[0-9۰-۹]{1,2}(?::[0-9۰-۹]{2})?)(?=$|[\s،,])/giu,
     'time',
     (m) => {
-      const fullTimeStr = (m[1] || m[0]).trim();
+      const fullTimeStr = toAsciiDigits((m[1] || m[0]).trim());
       const timeParts = fullTimeStr.match(/(?:ساعت\s*)(\d{1,2})(?::(\d{2}))?/i);
       if (timeParts) {
-        const hour = timeParts[1].padStart(2, '0');
-        const min = (timeParts[2] || '00').padStart(2, '0');
+        const hour = Math.min(23, parseInt(timeParts[1], 10)).toString().padStart(2, '0');
+        const min = Math.min(59, parseInt(timeParts[2] || '00', 10)).toString().padStart(2, '0');
         detectedTime = `${hour}:${min}`;
         return { value: detectedTime, label: detectedTime };
       }
@@ -181,19 +243,21 @@ export function extractQuickTokens(
     }
   );
 
-  // 4. Dates: امروز، فردا، پس‌فردا، آخر هفته، هفته بعد، روزهای هفته
+  // 5. Dates: امروز/today، فردا/tomorrow، پس‌فردا، آخر هفته، هفته بعد، روزهای هفته
   scanPattern(
-    /(?:^|[\s،,])(امروز|فردا|پس‌?فردا|پس\s+فردا|آخر\s*هفته|آخرهفته|هفته\s*(?:بعد|آینده)|شنبه|یکشنبه|دوشنبه|سه‌شنبه|سه\s+شنبه|چهارشنبه|پنج‌شنبه|پنج\s+شنبه|جمعه)(?=$|[\s،,])/giu,
+    /(?:^|[\s،,])(@?(?:امروز|today|فردا|tomorrow|پس‌?فردا|پس\s+فردا|آخر\s*هفته|آخرهفته|هفته\s*(?:بعد|آینده)|شنبه|یکشنبه|دوشنبه|سه‌شنبه|سه\s+شنبه|چهارشنبه|پنج‌شنبه|پنج\s+شنبه|جمعه))(?=$|[\s،,])/giu,
     'date',
     (m) => {
-      const word = (m[1] || m[0]).trim();
+      const rawWord = (m[1] || m[0]).trim();
+      const word = rawWord.replace(/^@/, '');
+      const lower = word.toLowerCase();
       let d = todayKey;
       let label = word;
 
-      if (word === 'امروز') {
+      if (word === 'امروز' || lower === 'today') {
         d = todayKey;
         label = 'امروز';
-      } else if (word === 'فردا') {
+      } else if (word === 'فردا' || lower === 'tomorrow') {
         d = addJalaliDays(todayKey, 1);
         label = 'فردا';
       } else if (/^پس‌?فردا$|^پس\s+فردا$/.test(word)) {
@@ -217,12 +281,11 @@ export function extractQuickTokens(
       }
 
       detectedDueDate = d;
-      detectedDueDate = d;
       return { value: d, label };
     }
   );
 
-  // 5. Time of Day: صبح / بامداد / طول روز / ظهر / بعدازظهر / عصر / غروب / شب
+  // 6. Time of Day: صبح / بامداد / طول روز / ظهر / بعدازظهر / عصر / غروب / شب
   let detectedTimeOfDay: TimeOfDay | undefined = undefined;
   scanPattern(
     /(?:^|[\s،,])(صبح|بامداد|اول\s*وقت|طول\s*روز|وسط\s*روز|ظهر|بعدازظهر|بعد\s*از\s*ظهر|عصر|غروب|شب|سر\s*شب)(?=$|[\s،,])/giu,
@@ -243,7 +306,7 @@ export function extractQuickTokens(
     }
   );
 
-  // If timeOfDay was not explicitly stated in text but a time was parsed (e.g. 08:30)
+  // If timeOfDay was not explicitly stated but a time was parsed (e.g. 08:30)
   const foundTime = foundSpans.find((s) => s.type === 'time');
   if (!detectedTimeOfDay && foundTime && typeof foundTime.value === 'string') {
     const hourNum = parseInt(foundTime.value.split(':')[0], 10);
@@ -289,6 +352,7 @@ export function extractQuickTokens(
     tags: detectedTags,
     time: detectedTime,
     timeOfDay: detectedTimeOfDay || 'anytime',
+    durationMinutes: detectedDuration,
   };
 }
 
@@ -315,19 +379,23 @@ export function parseQuickInput(
     recurrenceRule = recurrenceMatch[0].trim();
   }
 
-  // Mentions (@name)
+  // Mentions (@name) — date tokens like @today / @امروز are not mentions.
   const mentions: string[] = [];
   const mentionMatches = trimmed.match(/@([\p{L}\w_-]+)/gu);
   if (mentionMatches) {
     mentionMatches.forEach((m) => {
       const cleanMention = m.replace('@', '').trim();
-      if (cleanMention && !mentions.includes(cleanMention)) {
+      if (
+        cleanMention &&
+        !/^(امروز|فردا|today|tomorrow|پس‌?فردا)$/i.test(cleanMention) &&
+        !mentions.includes(cleanMention)
+      ) {
         mentions.push(cleanMention);
       }
     });
   }
 
-  // 7. Type detection
+  // Type detection
   let detectedType: 'task' | 'note' | 'event' = 'note';
   if (
     recurrenceRule ||
@@ -358,5 +426,29 @@ export function parseQuickInput(
     recurrenceRule,
     tags: tokenized.tags,
     mentions,
+  };
+}
+
+/**
+ * Compact parse used by quick-add rows: strips inline tokens and reports only
+ * what was actually written (no fallback date, no fallback time of day).
+ */
+export function parseQuickTaskInput(raw: string, options?: ExtractOptions): ParsedQuickTask {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { cleanTitle: '', tagNames: [] };
+  }
+  const result = extractQuickTokens(trimmed, undefined, options);
+  const dateSpan = result.tokens.find((span) => span.type === 'date');
+  const timeOfDaySpan = result.tokens.find((span) => span.type === 'timeOfDay');
+
+  return {
+    cleanTitle: result.cleanTitle || trimmed,
+    dueDate: typeof dateSpan?.value === 'string' ? dateSpan.value : undefined,
+    priority: result.priority,
+    durationMinutes: result.durationMinutes,
+    tagNames: result.tags,
+    time: result.time,
+    timeOfDay: timeOfDaySpan ? result.timeOfDay : undefined,
   };
 }

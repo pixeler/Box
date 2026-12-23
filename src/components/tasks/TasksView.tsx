@@ -9,6 +9,7 @@ import { MobileScrollArea } from '@/components/layout/MobileScrollArea';
 import {
   PERSIAN_MONTH_NAMES,
   addJalaliDays,
+  extractDateOnly,
   formatJalaliDisplay,
   formatJalaliKey,
   getFullPersianWeekdayName,
@@ -19,8 +20,11 @@ import {
   toPersianDigits,
 } from '@/lib/jalali';
 import { isTaskOccurringOnDate } from '@/lib/recurrence';
+import { getTaskDragId } from '@/lib/taskDrag';
 import { MonthDayStrip } from '@/components/today/MonthDayStrip';
 import { DayInsightBanner, YesterdayRolloverCard } from '@/components/today/DayInsightBanner';
+import { EveningReviewCard } from '@/components/today/EveningReviewCard';
+import { TodayPlanView } from '@/components/today/TodayPlanView';
 import { ListFilter, Plus, CalendarDays } from 'lucide-react';
 import {
   RiArrowDownSLine,
@@ -35,6 +39,7 @@ import {
   RiListCheck3,
   RiListUnordered,
   RiSunLine,
+  RiTimeLine,
 } from '@remixicon/react';
 import {
   DropdownMenu,
@@ -234,6 +239,15 @@ export const TasksView: React.FC<TasksViewProps> = ({
   );
   const [allFilterOpen, setAllFilterOpen] = useState(false);
   const [allSortOpen, setAllSortOpen] = useState(false);
+  const [todayMode, setTodayModeState] = useState<'list' | 'plan'>(() =>
+    readStored('box:today-view-mode', ['list', 'plan'], 'list') as 'list' | 'plan'
+  );
+  const setTodayMode = (next: 'list' | 'plan') => {
+    setTodayModeState(next);
+    try {
+      localStorage.setItem('box:today-view-mode', next);
+    } catch {}
+  };
 
   const load = useCallback(async () => {
     try {
@@ -490,10 +504,10 @@ export const TasksView: React.FC<TasksViewProps> = ({
    *  the day schedules it there. Drops inside the stream are handled there. */
   const handleTodayDrop = async (event: React.DragEvent) => {
     setIsDropTarget(false);
-    const payload = event.dataTransfer.getData('text/plain');
-    if (!payload.startsWith('migrate:')) return;
+    const taskId = getTaskDragId(event);
+    if (!taskId) return;
     event.preventDefault();
-    await taskRepo.update(payload.slice('migrate:'.length), { due_date: selectedDateKey });
+    await taskRepo.migrate(taskId, selectedDateKey);
     refresh();
   };
 
@@ -536,6 +550,34 @@ export const TasksView: React.FC<TasksViewProps> = ({
             </div>
 
             <div className="flex shrink-0 items-center gap-1.5 pt-0.5">
+              {/* Woday 1.6.3 Today ▸ List | Plan switcher */}
+              <div className="inline-flex items-center rounded-full bg-secondary/70 p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setTodayMode('list')}
+                  className={`inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-[11.5px] font-medium transition-colors cursor-pointer ${
+                    todayMode === 'list'
+                      ? 'bg-foreground text-background'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  <RiListUnordered className="size-3.5" />
+                  <span>فهرست</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTodayMode('plan')}
+                  className={`inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-[11.5px] font-medium transition-colors cursor-pointer ${
+                    todayMode === 'plan'
+                      ? 'bg-foreground text-background'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  <RiTimeLine className="size-3.5" />
+                  <span>برنامه</span>
+                </button>
+              </div>
+
               {selectedDateKey !== todayKey && (
                 <button
                   type="button"
@@ -598,7 +640,41 @@ export const TasksView: React.FC<TasksViewProps> = ({
             }}
           />
 
-          <div className="w-full flex-1">{todayContent}</div>
+          <EveningReviewCard
+            selectedDateKey={selectedDateKey}
+            tasks={tasks}
+            onChanged={() => {
+              void load();
+              onTaskChanged?.();
+            }}
+          />
+
+          <div className="w-full flex-1">
+            {todayMode === 'plan' ? (
+              <TodayPlanView
+                selectedDateKey={selectedDateKey}
+                tasks={tasks.filter(
+                  (t) => t.status !== 'dropped' && isTaskOccurringOnDate(t, selectedDateKey)
+                )}
+                events={events.filter(
+                  (ev) => extractDateOnly(ev.start_at) === selectedDateKey
+                )}
+                tagsMap={tagsMap}
+                onStatusChanged={() => {
+                  void load();
+                  onTaskChanged?.();
+                }}
+                onMigrateTask={async (taskId, targetDate) => {
+                  await taskRepo.migrate(taskId, targetDate || selectedDateKey);
+                  void load();
+                  onTaskChanged?.();
+                }}
+                onOpenAdd={onOpenAdd}
+              />
+            ) : (
+              todayContent
+            )}
+          </div>
         </MobileScrollArea>
       </div>
     );

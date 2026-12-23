@@ -50,7 +50,7 @@ const DropdownMenuSubContent = React.forwardRef<
       sideOffset={sideOffset}
       collisionPadding={collisionPadding}
       className={cn(
-        "z-[910] min-w-[9.5rem] overflow-hidden rounded-xl border border-border/80 bg-popover p-1 font-sans text-[12.5px] text-popover-foreground shadow-2xl",
+        "z-[calc(var(--z-popover)+10)] min-w-[9.5rem] overflow-hidden rounded-xl border border-border/80 bg-popover p-1 font-sans text-[12.5px] text-popover-foreground shadow-2xl",
         className
       )}
       {...props}
@@ -72,7 +72,7 @@ const DropdownMenuContent = React.forwardRef<
       sideOffset={sideOffset}
       collisionPadding={collisionPadding}
       className={cn(
-        "z-[900] min-w-[9.5rem] overflow-hidden rounded-xl border border-border/80 bg-popover p-1 font-sans text-[12.5px] text-popover-foreground shadow-2xl",
+        "z-[var(--z-popover)] min-w-[9.5rem] overflow-hidden rounded-xl border border-border/80 bg-popover p-1 font-sans text-[12.5px] text-popover-foreground shadow-2xl",
         className
       )}
       {...props}

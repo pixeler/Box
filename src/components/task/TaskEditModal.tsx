@@ -4,11 +4,26 @@ import type { Task, Tag, Box, TimeOfDay, Subtask, Note } from '@/types/models';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { Clock01Icon, Sun01Icon } from '@hugeicons/core-free-icons';
 import { MorningSunriseIcon, EveningMoonIcon } from '../stream/timeOfDayConfig';
-import { taskRepo, tagRepo, boxRepo, noteRepo } from '@/repositories';
+import { taskRepo, tagRepo, boxRepo, noteRepo, eventRepo } from '@/repositories';
+import { formatRecurrenceDisplay } from '@/lib/recurrence';
+import { getHabitStats } from '@/lib/habits';
+import { RepeatHabitPopover, type RepeatHabitPatch } from './RepeatHabitPopover';
+import { InlineDatePopover } from '@/components/calendar/InlineDatePopover';
+import { useActiveTaskTimer } from '@/lib/timeTracker';
+import { toast } from '@/lib/toast';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import {
   parseJalaliKey,
   formatJalaliDisplay,
   getTodayJalaliKey,
+  extractDateOnly,
   toPersianDigits,
   addJalaliDays,
   nextWeekendFrom,
@@ -29,6 +44,7 @@ import { RecurringDeleteSheet } from './RecurringDeleteSheet';
 import { DeleteConfirmSheet } from '@/components/common/DeleteConfirmSheet';
 import { playTaskDoneSound } from '@/lib/sound';
 import {
+  RiArchiveLine,
   RiCloseLine,
   RiMoreLine,
   RiCalendarEventLine,
@@ -50,7 +66,17 @@ import {
   RiAddLine,
   RiArrowDownSLine,
   RiArrowLeftSLine,
+  RiFullscreenLine,
+  RiFireLine,
+  RiHistoryLine,
+  RiLayoutGridLine,
+  RiListCheck2,
+  RiMapPinLine,
+  RiPlayLine,
+  RiRepeatLine,
   RiStickyNoteLine,
+  RiStopLine,
+  RiCheckboxLine,
 } from '@remixicon/react';
 import { ReminderPickerSheet } from '../pickers/ReminderPickerSheet';
 import { useNotebook } from '@/components/notebook/NotebookContext';
@@ -59,8 +85,12 @@ import { useOverlayLayer } from '@/lib/overlayLayer';
 export interface TaskEditModalProps {
   task: Task | null;
   isOpen: boolean;
+  inlineMode?: 'panel';
+  onExpand?: () => void;
   onClose: () => void;
   onSaved: () => void;
+  onTitleChange?: (nextTitle: string) => void;
+  onDeleted?: (taskId: string) => void;
 }
 
 const cleanSubtasks = (list: Subtask[]): Subtask[] =>
@@ -74,14 +104,21 @@ const subtasksEqual = (a: Subtask[], b: Subtask[]) =>
 export const TaskEditModal: React.FC<TaskEditModalProps> = ({
   task,
   isOpen,
+  inlineMode,
+  onExpand,
   onClose,
   onSaved,
+  onTitleChange,
+  onDeleted,
 }) => {
-  const { setEditingNote, setNoteViewModeOverride, setNoteEditModalOpen } = useNotebook();
+  const isPanel = inlineMode === 'panel';
+  const { openNote } = useNotebook();
   const [isClosing, setIsClosing] = useState(false);
   const [title, setTitle] = useState(task?.title || '');
   const [description, setDescription] = useState(task?.description || '');
   const [dueDate, setDueDate] = useState<string | null>(task?.due_date || null);
+  const [deadlineDate, setDeadlineDate] = useState<string | null>(task?.deadline_date || null);
+  const [deadlinePickerOpen, setDeadlinePickerOpen] = useState(false);
   const [dueTime, setDueTime] = useState<string | null>(task?.due_time || null);
   const [durationMinutes, setDurationMinutes] = useState<number | null>(task?.duration_minutes || null);
   const [recurrenceRule, setRecurrenceRule] = useState<string | null>(task?.recurrence_rule || null);
@@ -95,7 +132,25 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
   const [isDone, setIsDone] = useState(task?.status === 'done');
   const [isPinned, setIsPinned] = useState(task?.pinned || false);
   const [reminder, setReminder] = useState<string | null>(task?.reminder || null);
+  const [location, setLocation] = useState<string>(task?.location || '');
+  const [editingLocation, setEditingLocation] = useState(false);
+  const [localStatus, setLocalStatus] = useState<Task['status']>(task?.status || 'open');
+  const [panelTab, setPanelTab] = useState<'details' | 'notes' | 'history'>('details');
+  const [extraPanelTabs, setExtraPanelTabs] = useState<Array<'notes' | 'history'>>([]);
+  const [panelRepeatOpen, setPanelRepeatOpen] = useState(false);
+  const [panelSubtaskLayout, setPanelSubtaskLayout] = useState<'list' | 'cards'>('list');
+  const activeTimer = useActiveTaskTimer();
+  const isThisTaskTiming = Boolean(task && activeTimer.timer?.taskId === task.id);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+
+  useEffect(() => {
+    setLocalStatus(task?.status || 'open');
+    setLocation(task?.location || '');
+    setEditingLocation(false);
+    setPanelTab('details');
+    setExtraPanelTabs([]);
+    setPanelRepeatOpen(false);
+  }, [task?.id, task?.status, task?.location]);
 
   const [subtasks, setSubtasks] = useState<Subtask[]>(task?.subtasks || []);
   const [subtasksExpanded, setSubtasksExpanded] = useState(true);
@@ -145,7 +200,8 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
   // The desktop window needs room for two panes; below that the bottom sheet stays.
   const isWindow = useMediaQuery('(min-width: 768px)');
   // Opened from a note (or opening one), so it takes the layer above it.
-  const { zIndex: overlayZ } = useOverlayLayer(isOpen);
+  // Inline panel mode sits inside the shell flexbox, not on the modal stack.
+  const { zIndex: overlayZ } = useOverlayLayer(isOpen && !isPanel);
   const todayKey = getTodayJalaliKey();
   const tomorrowKey = addJalaliDays(todayKey, 1);
   const nextWeekKey = addJalaliDays(todayKey, 7);
@@ -155,20 +211,32 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
     title: string;
     description: string;
     dueDate: string | null;
+    dueTime: string | null;
+    durationMinutes: number | null;
+    recurrenceRule: string | null;
+    recurrenceStartDate: string | null;
+    recurrenceEndDate: string | null;
     priority: 1 | 2 | 3 | undefined;
     tagIds: string[];
     boxId: string | null;
     reminder: string | null;
+    timeOfDay: TimeOfDay;
     subtasks: Subtask[];
     linkedNoteIds: string[];
   }>({
     title: task?.title || '',
     description: task?.description || '',
     dueDate: task?.due_date || null,
+    dueTime: task?.due_time || null,
+    durationMinutes: task?.duration_minutes || null,
+    recurrenceRule: task?.recurrence_rule || null,
+    recurrenceStartDate: task?.recurrence_start_date || null,
+    recurrenceEndDate: task?.recurrence_end_date || null,
     priority: task?.priority,
     tagIds: task?.tag_ids || [],
     boxId: task?.box_id || null,
     reminder: task?.reminder || null,
+    timeOfDay: task?.time_of_day || 'anytime',
     subtasks: cleanSubtasks(task?.subtasks || []),
     linkedNoteIds: task?.linked_note_ids || [],
   });
@@ -221,10 +289,16 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
         title: task.title || '',
         description: task.description || '',
         dueDate: task.due_date || null,
+        dueTime: task.due_time || null,
+        durationMinutes: task.duration_minutes || null,
+        recurrenceRule: task.recurrence_rule || null,
+        recurrenceStartDate: task.recurrence_start_date || null,
+        recurrenceEndDate: task.recurrence_end_date || null,
         priority: task.priority,
         tagIds: task.tag_ids || [],
         boxId: task.box_id || null,
         reminder: task.reminder || null,
+        timeOfDay: task.time_of_day || 'anytime',
         subtasks: cleanSubtasks(task.subtasks || []),
         linkedNoteIds: task.linked_note_ids || [],
       };
@@ -252,10 +326,17 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
       const needsFinalSave =
         currentTitle !== lastSavedRef.current.title ||
         description !== lastSavedRef.current.description ||
-        dueDate !== lastSavedRef.current.dueDate ||
+        (dueDate || null) !== lastSavedRef.current.dueDate ||
+        (dueTime || null) !== lastSavedRef.current.dueTime ||
+        (durationMinutes || null) !== lastSavedRef.current.durationMinutes ||
+        (recurrenceRule || null) !== lastSavedRef.current.recurrenceRule ||
+        (recurrenceStartDate || null) !== lastSavedRef.current.recurrenceStartDate ||
+        (recurrenceEndDate || null) !== lastSavedRef.current.recurrenceEndDate ||
         priority !== lastSavedRef.current.priority ||
+        JSON.stringify(tagIds) !== JSON.stringify(lastSavedRef.current.tagIds) ||
         selectedBox !== (lastSavedRef.current.boxId || '') ||
         reminder !== lastSavedRef.current.reminder ||
+        timeOfDay !== lastSavedRef.current.timeOfDay ||
         !subtasksEqual(subtasks, lastSavedRef.current.subtasks) ||
         JSON.stringify(linkedNoteIds) !== JSON.stringify(lastSavedRef.current.linkedNoteIds);
 
@@ -314,6 +395,7 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
     tagIds,
     selectedBox,
     reminder,
+    timeOfDay,
     subtasks,
     linkedNoteIds,
     ensureTypedTags,
@@ -336,7 +418,7 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
     deleteConfirmOpen;
 
   useEffect(() => {
-    if (!isOpen || pickerLayerOpen) return;
+    if (!isOpen || pickerLayerOpen || isPanel) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       event.preventDefault();
@@ -344,7 +426,7 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  });
+  }, [isOpen, pickerLayerOpen, isPanel, handleClose]);
 
   // Auto-save helper
   const performSave = useCallback(
@@ -404,12 +486,17 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
       const changed =
         newTitle !== lastSavedRef.current.title ||
         newDesc !== lastSavedRef.current.description ||
-        newDueDate !== lastSavedRef.current.dueDate ||
+        (newDueDate || null) !== lastSavedRef.current.dueDate ||
+        (newDueTime || null) !== lastSavedRef.current.dueTime ||
+        (newDuration || null) !== lastSavedRef.current.durationMinutes ||
+        (newRecurrence || null) !== lastSavedRef.current.recurrenceRule ||
+        (newRecStart || null) !== lastSavedRef.current.recurrenceStartDate ||
+        (newRecEnd || null) !== lastSavedRef.current.recurrenceEndDate ||
         newPriority !== lastSavedRef.current.priority ||
         JSON.stringify(newTagIds) !== JSON.stringify(lastSavedRef.current.tagIds) ||
         newBoxId !== (lastSavedRef.current.boxId || '') ||
         newReminder !== lastSavedRef.current.reminder ||
-        newTimeOfDay !== task.time_of_day ||
+        newTimeOfDay !== lastSavedRef.current.timeOfDay ||
         !subtasksEqual(newSubtasks, lastSavedRef.current.subtasks) ||
         JSON.stringify(newLinkedNoteIds) !== JSON.stringify(lastSavedRef.current.linkedNoteIds);
 
@@ -449,11 +536,17 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
         lastSavedRef.current = {
           title: newTitle,
           description: newDesc,
-          dueDate: newDueDate,
+          dueDate: newDueDate || null,
+          dueTime: newDueTime || null,
+          durationMinutes: newDuration || null,
+          recurrenceRule: newRecurrence || null,
+          recurrenceStartDate: newRecStart || null,
+          recurrenceEndDate: newRecEnd || null,
           priority: newPriority,
           tagIds: newTagIds,
           boxId: newBoxId || null,
           reminder: newReminder,
+          timeOfDay: newTimeOfDay,
           subtasks: cleanSubtasks(newSubtasks),
           linkedNoteIds: newLinkedNoteIds,
         };
@@ -503,14 +596,13 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
 
   const handleToggleDone = async () => {
     if (!task) return;
-    const newStatus = isDone ? 'open' : 'done';
-    setIsDone(!isDone);
-    if (newStatus === 'done') {
+    const dateKey = dueDate ? extractDateOnly(dueDate) : todayKey;
+    const updated = await taskRepo.toggleDone(task.id, dateKey);
+    const nowDone = updated.status === 'done';
+    if (nowDone && !isDone) {
       playTaskDoneSound();
     }
-    await taskRepo.update(task.id, {
-      status: newStatus,
-    });
+    setIsDone(nowDone);
     onSaved();
   };
 
@@ -569,11 +661,10 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
     performSave({ linkedNoteIds: nextNoteIds });
   };
 
-  /** The task stays open underneath; the note window stacks above it. */
+  /** A linked note opens in the side split-pane (as a sibling tab when already in panel). */
   const openLinkedNote = (note: Note) => {
-    setEditingNote(note);
-    setNoteViewModeOverride('side-peek');
-    setNoteEditModalOpen(true);
+    if (!isPanel) handleClose();
+    openNote(note, 'peek');
   };
 
   const anchorOf = (event: React.MouseEvent<HTMLElement>) =>
@@ -604,9 +695,27 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
     setNotePickerOpen(true);
   };
 
-  const pickerVariant = isWindow ? 'popover' : 'sheet';
+  const pickerVariant = isWindow || isPanel ? 'popover' : 'sheet';
 
   const isRecurring = Boolean(task?.recurrence_rule && task.recurrence_rule !== 'none');
+
+  const handleArchive = async () => {
+    if (!task) return;
+    await taskRepo.update(task.id, {
+      archived: true,
+      archived_at: new Date().toISOString(),
+    });
+    onSaved();
+    onDeleted?.(task.id);
+    handleClose();
+  };
+
+  const handleSaveDeadline = async (nextDeadline: string | null) => {
+    if (!task) return;
+    setDeadlineDate(nextDeadline);
+    await taskRepo.update(task.id, { deadline_date: nextDeadline || undefined });
+    onSaved();
+  };
 
   const handleDelete = () => {
     if (!task) return;
@@ -621,6 +730,7 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
     if (!task) return;
     await taskRepo.softDelete(task.id);
     onSaved();
+    onDeleted?.(task.id);
     handleClose();
   };
 
@@ -635,6 +745,7 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
     if (!task) return;
     await taskRepo.softDelete(task.id);
     onSaved();
+    onDeleted?.(task.id);
     handleClose();
   };
 
@@ -696,7 +807,7 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
             className="flex w-full items-center gap-2 px-3 py-2 text-rose-600 transition-colors hover:bg-rose-500/10 cursor-pointer dark:text-rose-400"
           >
             <RiDeleteBinLine className="size-4" />
-            <span>حذف تسک</span>
+            <span>حذف کار</span>
           </button>
         </div>
       )}
@@ -713,7 +824,7 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
             ? 'bg-amber-500/20 text-amber-600 dark:text-amber-400'
             : 'bg-secondary/80 text-foreground hover:bg-secondary dark:bg-white/10 dark:hover:bg-white/15'
         }`}
-        title={isPinned ? 'حذف از پین‌شده‌ها' : 'پین کردن تسک'}
+        title={isPinned ? 'حذف از پین‌شده‌ها' : 'پین کردن کار'}
       >
         {isPinned ? (
           <RiPushpinFill className="size-4 text-foreground" />
@@ -1042,10 +1153,10 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
       {/* Normal Delete Confirm Sheet */}
       <DeleteConfirmSheet
         isOpen={deleteConfirmOpen}
-        title="حذف تسک"
+        title="حذف کار"
         itemTitle={title || task.title}
-        description="آیا از حذف این تسک اطمینان دارید؟ این عملیات قابل بازگشت نیست."
-        confirmLabel="حذف تسک"
+        description="آیا از حذف این کار اطمینان داری؟ این کار قابل بازگشت نیست."
+        confirmLabel="حذف کار"
         onConfirm={handleConfirmNormalDelete}
         onClose={() => setDeleteConfirmOpen(false)}
       />
@@ -1257,6 +1368,51 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
         {/* Row 9: Reminder */}
         <button
           type="button"
+          onClick={() => setDeadlinePickerOpen(true)}
+          className="group w-full border-b border-border/50 px-4 py-3 text-right transition-colors hover:bg-foreground/[0.03] cursor-pointer"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-medium text-muted-foreground">مهلت نهایی</span>
+            {deadlineDate && (
+              <span
+                role="button"
+                tabIndex={0}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void handleSaveDeadline(null);
+                }}
+                className="text-[10.5px] text-muted-foreground hover:text-destructive"
+              >
+                حذف
+              </span>
+            )}
+          </div>
+          <div className="mt-1 flex min-h-[22px] items-center gap-2 text-[13px] font-medium">
+            <RiFlagFill
+              className={`size-4 shrink-0 ${
+                deadlineDate && !isDone && deadlineDate < todayKey
+                  ? 'text-destructive'
+                  : deadlineDate
+                  ? 'text-amber-500'
+                  : 'text-muted-foreground'
+              }`}
+            />
+            <span
+              className={
+                deadlineDate && !isDone && deadlineDate < todayKey
+                  ? 'text-destructive'
+                  : deadlineDate
+                  ? 'text-amber-600 dark:text-amber-400'
+                  : 'text-muted-foreground'
+              }
+            >
+              {deadlineDate ? formatJalaliDisplay(parseJalaliKey(deadlineDate)) : 'تعیین مهلت'}
+            </span>
+          </div>
+        </button>
+
+        <button
+          type="button"
           onClick={openReminderPicker}
           className="flex w-full items-center justify-between p-3.5 text-right transition-colors hover:bg-muted/40 cursor-pointer dark:hover:bg-white/5"
         >
@@ -1389,7 +1545,7 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
 
       {/* Properties pane (left in RTL) */}
       <aside className="flex w-[286px] shrink-0 flex-col overflow-y-auto border-s border-border/60 bg-muted/20">
-        <div className="px-4 pb-1.5 pt-4 text-[11px] font-semibold text-subtle">جزئیات تسک</div>
+        <div className="px-4 pb-1.5 pt-4 text-[11px] font-semibold text-subtle">جزئیات کار</div>
 
         <button
           type="button"
@@ -1449,6 +1605,128 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
             </button>
           </div>
         </div>
+
+        {/* Status: Open / In Progress / Waiting / Done */}
+        <div className="border-b border-border/50 px-3 py-2.5">
+          <span className="px-1 text-[11px] font-medium text-muted-foreground">وضعیت</span>
+          <div className="mt-1.5 grid grid-cols-4 gap-0.5 rounded-lg border border-border/50 bg-secondary/60 p-1 dark:bg-white/5">
+            {(
+              [
+                { id: 'open', label: 'باز' },
+                { id: 'in_progress', label: 'در حال' },
+                { id: 'waiting', label: 'انتظار' },
+                { id: 'done', label: 'انجام' },
+              ] as const
+            ).map((option) => {
+              const active = localStatus === option.id;
+              return (
+                <button
+                  key={option.id}
+                  type="button"
+                  onClick={() => {
+                    if (!task) return;
+                    setLocalStatus(option.id);
+                    setIsDone(option.id === 'done');
+                    void taskRepo
+                      .update(task.id, {
+                        status: option.id,
+                        waiting_until:
+                          option.id === 'waiting'
+                            ? task.waiting_until || addJalaliDays(getTodayJalaliKey(), 2)
+                            : null,
+                        history: [
+                          ...(task.history ?? []),
+                          {
+                            at: new Date().toISOString(),
+                            text: `تغییر وضعیت به «${option.label}»`,
+                          },
+                        ].slice(-30),
+                      })
+                      .then(() => {
+                        onSaved();
+                        window.dispatchEvent(new Event('task-updated'));
+                        window.dispatchEvent(new Event('box:data-changed'));
+                      });
+                  }}
+                  className={`flex items-center justify-center rounded-md px-1 py-1.5 text-[10.5px] font-medium transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-card text-foreground shadow-xs dark:bg-white/10'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  <span className="truncate">{option.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Repeat & Habit + Time Tracker inside window modal */}
+        {task && (
+          <div className="grid grid-cols-2 divide-x divide-x-reverse divide-border/50 border-b border-border/50">
+            <RepeatHabitPopover
+              task={task}
+              onSave={async (patch: RepeatHabitPatch) => {
+                await taskRepo.update(task.id, patch);
+                onSaved();
+                window.dispatchEvent(new Event('task-updated'));
+                window.dispatchEvent(new Event('box:data-changed'));
+              }}
+              trigger={
+                <button
+                  type="button"
+                  className="flex flex-col gap-0.5 px-3 py-2.5 text-right transition-colors hover:bg-foreground/[0.03] cursor-pointer"
+                >
+                  <span className="text-[10.5px] font-medium text-muted-foreground">تکرار و عادت</span>
+                  <span className="flex items-center gap-1 truncate text-[11.5px] font-medium text-foreground">
+                    <RiRepeatLine className="size-3.5 shrink-0 text-muted-foreground" />
+                    <span className="truncate">
+                      {task.recurrence_rule ? formatRecurrenceDisplay(task.recurrence_rule) : 'بدون تکرار'}
+                    </span>
+                  </span>
+                </button>
+              }
+            />
+
+            <button
+              type="button"
+              onClick={() => {
+                if (isThisTaskTiming) {
+                  void activeTimer.stop().then((mins) => {
+                    toast.success(`${toPersianDigits(mins)} دقیقه زمان کار ثبت شد.`);
+                    onSaved();
+                  });
+                } else {
+                  void activeTimer.start(task.id, task.title);
+                }
+              }}
+              className="flex flex-col gap-0.5 px-3 py-2.5 text-right transition-colors hover:bg-foreground/[0.03] cursor-pointer"
+            >
+              <span className="text-[10.5px] font-medium text-muted-foreground">تایم‌تراکر</span>
+              <span
+                className={`flex items-center gap-1 truncate text-[11.5px] font-medium tabular-nums ${
+                  isThisTaskTiming ? 'text-rose-500' : 'text-foreground'
+                }`}
+              >
+                {isThisTaskTiming ? (
+                  <>
+                    <RiStopLine className="size-3.5 shrink-0" />
+                    <span>{activeTimer.elapsedLabel}</span>
+                  </>
+                ) : (
+                  <>
+                    <RiPlayLine className="size-3.5 shrink-0 text-muted-foreground" />
+                    <span>
+                      {task.tracked_minutes
+                        ? `${toPersianDigits(task.tracked_minutes)}د`
+                        : 'شروع تایمر'}
+                    </span>
+                  </>
+                )}
+              </span>
+            </button>
+          </div>
+        )}
 
         {/* Priority: flag icons with captions, same language as the task card. */}
         <div className="border-b border-border/50 px-3 py-2.5">
@@ -1569,6 +1847,51 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
 
         <button
           type="button"
+          onClick={() => setDeadlinePickerOpen(true)}
+          className="group w-full border-b border-border/50 px-4 py-3 text-right transition-colors hover:bg-foreground/[0.03] cursor-pointer"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-medium text-muted-foreground">مهلت نهایی</span>
+            {deadlineDate && (
+              <span
+                role="button"
+                tabIndex={0}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void handleSaveDeadline(null);
+                }}
+                className="text-[10.5px] text-muted-foreground hover:text-destructive"
+              >
+                حذف
+              </span>
+            )}
+          </div>
+          <div className="mt-1 flex min-h-[22px] items-center gap-2 text-[13px] font-medium">
+            <RiFlagFill
+              className={`size-4 shrink-0 ${
+                deadlineDate && !isDone && deadlineDate < todayKey
+                  ? 'text-destructive'
+                  : deadlineDate
+                  ? 'text-amber-500'
+                  : 'text-muted-foreground'
+              }`}
+            />
+            <span
+              className={
+                deadlineDate && !isDone && deadlineDate < todayKey
+                  ? 'text-destructive'
+                  : deadlineDate
+                  ? 'text-amber-600 dark:text-amber-400'
+                  : 'text-muted-foreground'
+              }
+            >
+              {deadlineDate ? formatJalaliDisplay(parseJalaliKey(deadlineDate)) : 'تعیین مهلت'}
+            </span>
+          </div>
+        </button>
+
+        <button
+          type="button"
           onClick={openReminderPicker}
           className="group w-full border-b border-border/50 px-4 py-3 text-right transition-colors hover:bg-foreground/[0.03] cursor-pointer"
         >
@@ -1586,9 +1909,796 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
           </div>
         </button>
 
+        <button
+          type="button"
+          onClick={() => void handleArchive()}
+          className="group w-full border-t border-border/50 px-4 py-3 text-right transition-colors hover:bg-foreground/[0.03] cursor-pointer"
+        >
+          <div className="flex items-center gap-2 text-[12.5px] font-medium text-muted-foreground group-hover:text-foreground">
+            <RiArchiveLine className="size-4 shrink-0" />
+            <span>بایگانی کار</span>
+          </div>
+        </button>
       </aside>
     </div>
   );
+
+  if (isPanel) {
+    const habitStats =
+      task.recurrence_rule && task.is_habit !== false ? getHabitStats(task, todayKey) : null;
+
+    const handlePanelDateSelect = async (dateKey: string | null, time?: string | null) => {
+      setDueDate(dateKey);
+      if (time !== undefined) setDueTime(time);
+      await taskRepo.update(task.id, {
+        due_date: dateKey || undefined,
+        ...(time !== undefined ? { due_time: time || undefined } : {}),
+      });
+      onSaved();
+      window.dispatchEvent(new Event('task-updated'));
+      window.dispatchEvent(new Event('box:data-changed'));
+    };
+
+    const handlePanelStatusChange = async (
+      nextStatus: 'open' | 'in_progress' | 'waiting' | 'done',
+      label: string
+    ) => {
+      setLocalStatus(nextStatus);
+      setIsDone(nextStatus === 'done');
+      await taskRepo.update(task.id, {
+        status: nextStatus,
+        waiting_until:
+          nextStatus === 'waiting'
+            ? task.waiting_until || addJalaliDays(getTodayJalaliKey(), 2)
+            : null,
+        history: [
+          ...(task.history ?? []),
+          { at: new Date().toISOString(), text: `تغییر وضعیت به «${label}»` },
+        ].slice(-30),
+      });
+      onSaved();
+      window.dispatchEvent(new Event('task-updated'));
+      window.dispatchEvent(new Event('box:data-changed'));
+    };
+
+    const handleSaveLocation = async (nextLoc: string) => {
+      const cleaned = nextLoc.trim();
+      setLocation(cleaned);
+      setEditingLocation(false);
+      await taskRepo.update(task.id, { location: cleaned || undefined });
+      onSaved();
+      window.dispatchEvent(new Event('task-updated'));
+    };
+
+    const statusMeta: Record<string, { label: string; cls: string }> = {
+      in_progress: {
+        label: 'در حال انجام',
+        cls: 'bg-sky-500/12 text-sky-600 dark:text-sky-400',
+      },
+      waiting: {
+        label: '⏳ در انتظار',
+        cls: 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
+      },
+    };
+
+    const priorityMeta: Record<1 | 2 | 3, { label: string; cls: string }> = {
+      1: { label: 'کم', cls: 'bg-blue-500/12 text-blue-600 dark:text-blue-400' },
+      2: { label: 'متوسط', cls: 'bg-amber-500/15 text-amber-600 dark:text-amber-400' },
+      3: { label: 'فوری', cls: 'bg-destructive/15 text-destructive' },
+    };
+
+    return (
+      <div
+        ref={containerRef}
+        dir="rtl"
+        className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-background text-right font-sans text-foreground"
+      >
+        {/* Woday-style top bar: Large rounded-square checkbox on right; Expand, More (⋯), Close on left */}
+        <div className="flex shrink-0 items-center justify-between gap-2 px-5 pb-2 pt-4">
+          <button
+            type="button"
+            onClick={handleToggleDone}
+            aria-label={isDone ? 'لغو انجام' : 'انجام دادن'}
+            className={`flex size-7 items-center justify-center rounded-[10px] border-2 transition-all cursor-pointer ${
+              isDone
+                ? 'border-primary bg-primary text-primary-foreground'
+                : priority === 3
+                  ? 'border-destructive hover:bg-destructive/10'
+                  : priority === 2
+                    ? 'border-amber-500 hover:bg-amber-500/10'
+                    : priority === 1
+                      ? 'border-blue-500 hover:bg-blue-500/10'
+                      : 'border-muted-foreground/45 hover:border-foreground/70'
+            }`}
+          >
+            {isDone && <RiCheckLine className="size-4 stroke-[2.75]" />}
+          </button>
+
+          <div className="flex items-center gap-1.5">
+            {onExpand && (
+              <button
+                type="button"
+                onClick={onExpand}
+                title="باز کردن پنجره کامل"
+                aria-label="باز کردن پنجره کامل"
+                className="flex size-8 items-center justify-center rounded-full bg-secondary/55 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground cursor-pointer"
+              >
+                <RiFullscreenLine className="size-4" />
+              </button>
+            )}
+
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  title="گزینه‌های بیشتر"
+                  aria-label="گزینه‌های بیشتر"
+                  className="flex size-8 items-center justify-center rounded-full bg-secondary/55 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground cursor-pointer"
+                >
+                  <RiMoreLine className="size-4" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" sideOffset={6} className="w-48" dir="rtl">
+                <DropdownMenuItem onSelect={handleTogglePin}>
+                  {isPinned ? <RiPushpinFill className="size-4 text-primary" /> : <RiPushpinLine className="size-4" />}
+                  <span>{isPinned ? 'برداشتن سنجاق' : 'سنجاق کردن'}</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onSelect={async () => {
+                    const created = await noteRepo.create({
+                      entry_id: null,
+                      box_id: selectedBox || null,
+                      type: 'note',
+                      title: title.trim() || 'یادداشت جدید',
+                      body: description.trim() || '',
+                      tag_ids: tagIds,
+                    });
+                    toast.success('به یادداشت تبدیل شد.');
+                    openLinkedNote(created);
+                  }}
+                >
+                  <RiStickyNoteLine className="size-4" />
+                  <span>تبدیل به یادداشت</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onSelect={async () => {
+                    const dateKey = dueDate || getTodayJalaliKey();
+                    await eventRepo.create({
+                      entry_id: null,
+                      box_id: selectedBox || null,
+                      title: title.trim() || 'رویداد جدید',
+                      start_at: dueTime ? `${dateKey} ${dueTime}` : dateKey,
+                      notes: description.trim() || undefined,
+                      tag_ids: tagIds,
+                    });
+                    toast.success('رویداد جدید در تقویم ساخته شد.');
+                    window.dispatchEvent(new Event('box:data-changed'));
+                  }}
+                >
+                  <RiCalendarEventLine className="size-4" />
+                  <span>تبدیل به رویداد تقویم</span>
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onSelect={() => void handleArchive()}>
+                  <RiArchiveLine className="size-4" />
+                  <span>بایگانی کار</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={handleDelete} className="text-destructive focus:text-destructive">
+                  <RiDeleteBinLine className="size-4" />
+                  <span>حذف کار</span>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+
+            <button
+              type="button"
+              onClick={onClose}
+              title="بستن"
+              aria-label="بستن"
+              className="flex size-8 items-center justify-center rounded-full bg-secondary/55 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground cursor-pointer"
+            >
+              <RiCloseLine className="size-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Unified single-scroll body */}
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-12 pt-1">
+          {/* Bold Task Title */}
+          <textarea
+            ref={titleInputRef}
+            value={title}
+            onChange={(e) => {
+              const next = e.target.value;
+              setTitle(next);
+              onTitleChange?.(next);
+              e.target.style.height = 'auto';
+              e.target.style.height = `${e.target.scrollHeight}px`;
+              scheduleSave(400, { title: next });
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                performSave({ title });
+              }
+            }}
+            rows={1}
+            placeholder="عنوان کار..."
+            className={`w-full resize-none bg-transparent text-[20px] font-bold leading-snug outline-none placeholder:text-muted-foreground/45 ${
+              isDone ? 'text-muted-foreground line-through' : 'text-foreground'
+            }`}
+          />
+
+          {/* Woday-style Pill Properties Row + Dashed `+` Add/Toggle Button */}
+          <div className="mt-3 flex flex-wrap items-center gap-1.5">
+            {/* Date Pill (with Inline Jalali Calendar Popover + Repeat option) */}
+            {dueDate && (
+              <InlineDatePopover
+                value={dueDate}
+                timeValue={dueTime}
+                showTime
+                repeatLabel={
+                  task.recurrence_rule ? formatRecurrenceDisplay(task.recurrence_rule) : undefined
+                }
+                onOpenRepeat={() => setPanelRepeatOpen(true)}
+                onSelectDate={handlePanelDateSelect}
+                trigger={
+                  <button
+                    type="button"
+                    className="inline-flex items-center gap-1.5 rounded-full bg-secondary/70 px-2.5 py-1 text-[11.5px] font-medium text-foreground transition-colors hover:bg-secondary cursor-pointer"
+                  >
+                    <RiCalendarLine className="size-3.5 text-muted-foreground" />
+                    <span>{renderDateText()}</span>
+                  </button>
+                }
+              />
+            )}
+
+            {/* Deadline Pill */}
+            {deadlineDate && (
+              <InlineDatePopover
+                value={deadlineDate}
+                label="مهلت نهایی"
+                onSelectDate={(d) => void handleSaveDeadline(d)}
+                trigger={
+                  <button
+                    type="button"
+                    className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11.5px] font-medium transition-colors cursor-pointer ${
+                      !isDone && deadlineDate < todayKey
+                        ? 'bg-destructive/15 text-destructive hover:bg-destructive/22'
+                        : 'bg-amber-500/15 text-amber-700 hover:bg-amber-500/22 dark:text-amber-300'
+                    }`}
+                  >
+                    <RiFlagFill className="size-3.5" />
+                    <span>مهلت: {formatJalaliDisplay(parseJalaliKey(deadlineDate))}</span>
+                  </button>
+                }
+              />
+            )}
+
+            {/* Repeat & Habit Pill (controlled so Date dropdown & `+` can open it too) */}
+            {task.recurrence_rule ? (
+              <RepeatHabitPopover
+                task={task}
+                open={panelRepeatOpen}
+                onOpenChange={setPanelRepeatOpen}
+                onSave={async (patch: RepeatHabitPatch) => {
+                  await taskRepo.update(task.id, patch);
+                  onSaved();
+                  window.dispatchEvent(new Event('task-updated'));
+                  window.dispatchEvent(new Event('box:data-changed'));
+                }}
+                trigger={
+                  <button
+                    type="button"
+                    className="inline-flex items-center gap-1.5 rounded-full bg-secondary/70 px-2.5 py-1 text-[11.5px] font-medium text-foreground transition-colors hover:bg-secondary cursor-pointer"
+                  >
+                    <RiRepeatLine className="size-3.5 text-muted-foreground" />
+                    <span>{formatRecurrenceDisplay(task.recurrence_rule)}</span>
+                    {habitStats && habitStats.currentStreak > 0 && (
+                      <span className="inline-flex items-center gap-0.5 text-orange-500 tabular-nums">
+                        <RiFireLine className="size-3" />
+                        {toPersianDigits(habitStats.currentStreak)}
+                      </span>
+                    )}
+                  </button>
+                }
+              />
+            ) : (
+              <RepeatHabitPopover
+                task={task}
+                open={panelRepeatOpen}
+                onOpenChange={setPanelRepeatOpen}
+                onSave={async (patch: RepeatHabitPatch) => {
+                  await taskRepo.update(task.id, patch);
+                  onSaved();
+                  window.dispatchEvent(new Event('task-updated'));
+                  window.dispatchEvent(new Event('box:data-changed'));
+                }}
+                trigger={<span className="sr-only" />}
+              />
+            )}
+
+            {/* Priority Pill */}
+            {priority && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-medium transition-opacity hover:opacity-85 cursor-pointer ${priorityMeta[priority].cls}`}
+                  >
+                    <RiFlagFill className="size-3" />
+                    <span>{priorityMeta[priority].label}</span>
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" sideOffset={6} className="w-36" dir="rtl">
+                  <DropdownMenuItem onSelect={() => { setPriority(3); performSave({ priority: 3 }); }}>
+                    <RiFlagFill className="size-3.5 text-destructive" />
+                    <span>فوری</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => { setPriority(2); performSave({ priority: 2 }); }}>
+                    <RiFlagFill className="size-3.5 text-amber-500" />
+                    <span>متوسط</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => { setPriority(1); performSave({ priority: 1 }); }}>
+                    <RiFlagFill className="size-3.5 text-blue-500" />
+                    <span>کم</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onSelect={() => { setPriority(undefined); performSave({ priority: null }); }}>
+                    <RiForbid2Line className="size-3.5 text-muted-foreground" />
+                    <span>حذف اولویت</span>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
+
+            {/* Status Pill (when In Progress or Waiting) */}
+            {(localStatus === 'in_progress' || localStatus === 'waiting') && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-medium transition-opacity hover:opacity-85 cursor-pointer ${statusMeta[localStatus].cls}`}
+                  >
+                    <span>{statusMeta[localStatus].label}</span>
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" sideOffset={6} className="w-40" dir="rtl">
+                  <DropdownMenuItem onSelect={() => void handlePanelStatusChange('open', 'باز')}>
+                    <span>باز</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => void handlePanelStatusChange('in_progress', 'در حال انجام')}>
+                    <span>در حال انجام</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => void handlePanelStatusChange('waiting', 'در انتظار')}>
+                    <span>⏳ در انتظار</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => void handlePanelStatusChange('done', 'انجام‌شده')}>
+                    <span>انجام‌شده</span>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
+
+            {/* Location Pill */}
+            {location && (
+              <button
+                type="button"
+                onClick={() => setEditingLocation(true)}
+                className="inline-flex max-w-[200px] items-center gap-1.5 rounded-full bg-secondary/70 px-2.5 py-1 text-[11.5px] font-medium text-foreground transition-colors hover:bg-secondary cursor-pointer"
+              >
+                <RiMapPinLine className="size-3.5 shrink-0 text-muted-foreground" />
+                <span className="truncate">{location}</span>
+              </button>
+            )}
+
+            {/* Box Pill */}
+            {selectedBoxObj && (
+              <button
+                type="button"
+                onClick={openBoxPicker}
+                className="inline-flex max-w-[160px] items-center gap-1.5 rounded-full bg-secondary/70 px-2.5 py-1 text-[11.5px] font-medium text-foreground transition-colors hover:bg-secondary cursor-pointer"
+              >
+                <RiInboxLine className="size-3.5 shrink-0 text-muted-foreground" />
+                <span className="truncate">{selectedBoxObj.title}</span>
+              </button>
+            )}
+
+            {/* Reminder Pill */}
+            {reminder && (
+              <button
+                type="button"
+                onClick={openReminderPicker}
+                className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-1 text-[11.5px] font-medium text-primary transition-colors hover:bg-primary/15 cursor-pointer"
+              >
+                <RiAlarmLine className="size-3.5 shrink-0" />
+                <span>{reminder}</span>
+              </button>
+            )}
+
+            {/* Time Tracker Pill (when running or tracked > 0) */}
+            {(isThisTaskTiming || (task.tracked_minutes && task.tracked_minutes > 0)) && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (isThisTaskTiming) {
+                    void activeTimer.stop().then((mins) => {
+                      toast.success(`${toPersianDigits(mins)} دقیقه زمان کار ثبت شد.`);
+                      onSaved();
+                    });
+                  } else {
+                    void activeTimer.start(task.id, task.title);
+                  }
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11.5px] font-medium tabular-nums transition-colors cursor-pointer ${
+                  isThisTaskTiming
+                    ? 'bg-rose-500/15 text-rose-500 hover:bg-rose-500/25'
+                    : 'bg-emerald-500/12 text-emerald-600 hover:bg-emerald-500/20 dark:text-emerald-400'
+                }`}
+              >
+                {isThisTaskTiming ? (
+                  <>
+                    <RiStopLine className="size-3.5" />
+                    <span>{activeTimer.elapsedLabel}</span>
+                  </>
+                ) : (
+                  <>
+                    <RiPlayLine className="size-3.5" />
+                    <span>{toPersianDigits(task.tracked_minutes || 0)}د</span>
+                  </>
+                )}
+              </button>
+            )}
+
+            {/* Tag Pills */}
+            {selectedTags.map((tag) => (
+              <TagChip
+                key={tag.id}
+                tag={tag}
+                active
+                title={`#${tag.name}`}
+                onClick={openTagPicker}
+                onOpen={(picked) => openTagPage(picked.id)}
+              />
+            ))}
+
+            {/* Dashed `+` Property Manager Button (Woday-style) */}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  title="افزودن یا ویرایش ویژگی‌ها"
+                  aria-label="افزودن ویژگی"
+                  className="flex size-7 items-center justify-center rounded-full border border-dashed border-border text-muted-foreground transition-colors hover:border-foreground/50 hover:bg-secondary/60 hover:text-foreground cursor-pointer"
+                >
+                  <RiAddLine className="size-3.5" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" sideOffset={6} className="w-52" dir="rtl">
+                <DropdownMenuLabel className="text-[10.5px] text-muted-foreground">
+                  افزودن یا تغییر ویژگی
+                </DropdownMenuLabel>
+                <DropdownMenuItem onSelect={() => void handlePanelDateSelect(dueDate || todayKey)}>
+                  <RiCalendarLine className="size-4 text-muted-foreground" />
+                  <span>{dueDate ? 'تغییر تاریخ (امروز)' : 'تاریخ و ساعت'}</span>
+                  {dueDate && <RiCheckLine className="ms-auto size-3.5 text-primary" />}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onSelect={() => void handleSaveDeadline(deadlineDate ? null : addJalaliDays(todayKey, 3))}
+                >
+                  <RiFlagFill className="size-4 text-amber-500" />
+                  <span>{deadlineDate ? 'حذف مهلت نهایی' : 'مهلت نهایی'}</span>
+                  {deadlineDate && <RiCheckLine className="ms-auto size-3.5 text-primary" />}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onSelect={() => {
+                    const nextP = priority ? undefined : (2 as const);
+                    setPriority(nextP);
+                    performSave({ priority: nextP ?? null });
+                  }}
+                >
+                  <RiFlagLine className="size-4 text-destructive" />
+                  <span>{priority ? 'حذف اولویت' : 'اولویت'}</span>
+                  {priority && <RiCheckLine className="ms-auto size-3.5 text-primary" />}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onSelect={() =>
+                    void handlePanelStatusChange(
+                      localStatus === 'waiting' ? 'open' : 'waiting',
+                      localStatus === 'waiting' ? 'باز' : 'در انتظار'
+                    )
+                  }
+                >
+                  <span className="text-sm">⏳</span>
+                  <span>{localStatus === 'waiting' ? 'خروج از حالت در انتظار' : 'حالت در انتظار (Waiting)'}</span>
+                  {localStatus === 'waiting' && <RiCheckLine className="ms-auto size-3.5 text-primary" />}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onSelect={() => setPanelRepeatOpen(true)}
+                >
+                  <RiRepeatLine className="size-4 text-orange-500" />
+                  <span>تکرار و عادت…</span>
+                  {task.recurrence_rule && <RiCheckLine className="ms-auto size-3.5 text-primary" />}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onSelect={() => { setPickerAnchor(null); setBoxPickerOpen(true); }}>
+                  <RiInboxLine className="size-4 text-muted-foreground" />
+                  <span>باکس / پروژه</span>
+                  {selectedBoxObj && <RiCheckLine className="ms-auto size-3.5 text-primary" />}
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => { setPickerAnchor(null); setTagPickerOpen(true); }}>
+                  <RiPriceTag3Line className="size-4 text-muted-foreground" />
+                  <span>برچسب‌ها</span>
+                  {selectedTags.length > 0 && <RiCheckLine className="ms-auto size-3.5 text-primary" />}
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => { setPickerAnchor(null); setReminderPickerOpen(true); }}>
+                  <RiAlarmLine className="size-4 text-muted-foreground" />
+                  <span>یادآور</span>
+                  {reminder && <RiCheckLine className="ms-auto size-3.5 text-primary" />}
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => setEditingLocation(true)}>
+                  <RiMapPinLine className="size-4 text-muted-foreground" />
+                  <span>مکان</span>
+                  {location && <RiCheckLine className="ms-auto size-3.5 text-primary" />}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onSelect={() => {
+                    if (isThisTaskTiming) {
+                      void activeTimer.stop().then((mins) => {
+                        toast.success(`${toPersianDigits(mins)} دقیقه زمان کار ثبت شد.`);
+                        onSaved();
+                      });
+                    } else {
+                      void activeTimer.start(task.id, task.title);
+                    }
+                  }}
+                >
+                  {isThisTaskTiming ? (
+                    <RiStopLine className="size-4 text-rose-500" />
+                  ) : (
+                    <RiPlayLine className="size-4 text-emerald-500" />
+                  )}
+                  <span>{isThisTaskTiming ? 'توقف تایم‌تراکر' : 'شروع تایم‌تراکر'}</span>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+
+          {/* Location Card (Woday-style, shown when location is set or being edited) */}
+          {(location || editingLocation) && (
+            <div className="mt-3.5 flex items-center justify-between gap-2 rounded-2xl border border-border/60 bg-secondary/35 px-3.5 py-2.5">
+              <div className="flex min-w-0 flex-1 items-center gap-2">
+                <RiMapPinLine className="size-4 shrink-0 text-muted-foreground" />
+                {editingLocation ? (
+                  <input
+                    type="text"
+                    autoFocus
+                    value={location}
+                    onChange={(e) => setLocation(e.target.value)}
+                    onBlur={() => void handleSaveLocation(location)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') void handleSaveLocation(location);
+                      if (e.key === 'Escape') setEditingLocation(false);
+                    }}
+                    placeholder="نام مکان یا آدرس…"
+                    className="w-full bg-transparent text-[12.5px] text-foreground outline-none placeholder:text-muted-foreground/60"
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setEditingLocation(true)}
+                    className="truncate text-right text-[12.5px] font-medium text-foreground hover:text-primary cursor-pointer"
+                  >
+                    {location}
+                  </button>
+                )}
+              </div>
+              {location && !editingLocation && (
+                <a
+                  href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(location)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="shrink-0 rounded-lg border border-border/65 bg-card px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-secondary"
+                >
+                  نقشه
+                </a>
+              )}
+            </div>
+          )}
+
+          {/* Woday-style Minimal Tab Bar (by default ONLY `کار` + `+`; extra tabs added on demand) */}
+          <div className="mt-5">
+            {(() => {
+              const showNotesTab = linkedNotes.length > 0 || extraPanelTabs.includes('notes');
+              const showHistoryTab = extraPanelTabs.includes('history');
+              const visibleTabs: Array<{
+                id: 'details' | 'notes' | 'history';
+                label: string;
+                icon?: React.ElementType;
+              }> = [{ id: 'details', label: 'کار', icon: RiCheckboxLine }];
+              if (showNotesTab) {
+                visibleTabs.push({
+                  id: 'notes',
+                  label: `یادداشت‌ها${linkedNotes.length ? ` (${toPersianDigits(linkedNotes.length)})` : ''}`,
+                  icon: RiStickyNoteLine,
+                });
+              }
+              if (showHistoryTab) {
+                visibleTabs.push({
+                  id: 'history',
+                  label: 'تاریخچه',
+                  icon: RiHistoryLine,
+                });
+              }
+
+              const openOrAddTab = (tabId: 'notes' | 'history') => {
+                setExtraPanelTabs((prev) => (prev.includes(tabId) ? prev : [...prev, tabId]));
+                setPanelTab(tabId);
+              };
+
+              return (
+                <div
+                  role="tablist"
+                  aria-label="بخش‌های کار"
+                  className="flex items-center justify-between border-b border-border/60"
+                >
+                  <div className="flex items-center gap-1">
+                    {visibleTabs.map((tab) => {
+                      const active = panelTab === tab.id;
+                      const Icon = tab.icon;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          onClick={() => setPanelTab(tab.id)}
+                          className={`relative -mb-px inline-flex items-center gap-1.5 rounded-t-xl px-3 py-2 text-[12px] font-medium shadow-none transition-colors cursor-pointer ${
+                            active
+                              ? 'z-10 border border-b-0 border-border/65 bg-background text-foreground after:pointer-events-none after:absolute after:inset-x-0 after:-bottom-px after:h-[2px] after:bg-background'
+                              : 'border border-transparent text-muted-foreground hover:text-foreground'
+                          }`}
+                        >
+                          {Icon && <Icon className="size-3.5" />}
+                          <span>{tab.label}</span>
+                        </button>
+                      );
+                    })}
+
+                    {/* Quick `+` Tab Menu (Woday `Event | +` style) */}
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <button
+                          type="button"
+                          title="افزودن تب"
+                          aria-label="افزودن تب"
+                          className="ms-0.5 flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground cursor-pointer"
+                        >
+                          <RiAddLine className="size-3.5" />
+                        </button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="start" sideOffset={6} className="w-44" dir="rtl">
+                        <DropdownMenuItem onSelect={() => openOrAddTab('notes')}>
+                          <RiStickyNoteLine className="size-4 text-muted-foreground" />
+                          <span>یادداشت‌ها</span>
+                          {showNotesTab && <RiCheckLine className="ms-auto size-3.5 text-primary" />}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onSelect={() => openOrAddTab('history')}>
+                          <RiHistoryLine className="size-4 text-muted-foreground" />
+                          <span>تاریخچه</span>
+                          {showHistoryTab && <RiCheckLine className="ms-auto size-3.5 text-primary" />}
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </div>
+
+                  {/* View mode toggle for Subtasks inside `کار` */}
+                  {panelTab === 'details' && subtasks.length > 0 && (
+                    <div className="mb-1 flex items-center gap-0.5 rounded-lg bg-secondary/45 p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setPanelSubtaskLayout('list')}
+                        title="نمای فهرست"
+                        className={`flex size-6 items-center justify-center rounded-md cursor-pointer ${
+                          panelSubtaskLayout === 'list' ? 'bg-card text-foreground shadow-2xs' : 'text-muted-foreground'
+                        }`}
+                      >
+                        <RiListCheck2 className="size-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPanelSubtaskLayout('cards')}
+                        title="نمای کارت"
+                        className={`flex size-6 items-center justify-center rounded-md cursor-pointer ${
+                          panelSubtaskLayout === 'cards' ? 'bg-card text-foreground shadow-2xs' : 'text-muted-foreground'
+                        }`}
+                      >
+                        <RiLayoutGridLine className="size-3.5" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
+            {/* Tab Content */}
+            <div className="pt-3.5">
+              {panelTab === 'details' && (
+                <div className="space-y-4">
+                  {/* Description */}
+                  <div className="flex items-start gap-2 rounded-2xl border border-border/55 bg-card/55 p-3">
+                    <RiAlignJustify className="mt-1 size-3.5 shrink-0 text-muted-foreground/55" />
+                    <textarea
+                      value={description}
+                      onChange={(e) => {
+                        const next = e.target.value;
+                        setDescription(next);
+                        scheduleSave(500, { description: next });
+                      }}
+                      rows={3}
+                      placeholder="توضیحات یا یادداشت سریع برای این کار..."
+                      className="min-h-[64px] w-full resize-none bg-transparent text-[13px] leading-relaxed text-foreground/90 outline-none placeholder:text-muted-foreground/45"
+                    />
+                  </div>
+
+                  {/* Subtasks live directly inside the `کار` tab */}
+                  <div className="overflow-hidden rounded-2xl border border-border/55 bg-card/55">
+                    {renderSubtaskSection('sheet')}
+                  </div>
+                </div>
+              )}
+
+              {panelTab === 'notes' && (
+                <div className="overflow-hidden rounded-2xl border border-border/55 bg-card/55">
+                  {renderNotesSection('sheet')}
+                </div>
+              )}
+
+              {panelTab === 'history' && (
+                <div className="rounded-2xl border border-border/55 bg-card/55 p-3.5 space-y-2.5">
+                  {(task.history ?? []).length > 0 ? (
+                    [...(task.history ?? [])].reverse().map((entry, idx) => (
+                      <div key={idx} className="flex items-start gap-2 text-[11.5px]">
+                        <RiHistoryLine className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+                        <div className="min-w-0 flex-1">
+                          <div className="text-foreground">{entry.text}</div>
+                          <div className="text-[10px] text-muted-foreground tabular-nums">
+                            {new Date(entry.at).toLocaleString('fa-IR', {
+                              month: 'short',
+                              day: 'numeric',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </div>
+                        </div>
+                      </div>
+                    ))
+                  ) : (
+                    <div className="py-4 text-center text-[11.5px] text-muted-foreground">
+                      هنوز رویدادی در تاریخچهٔ این کار ثبت نشده است.
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {pickers}
+        {deadlinePickerOpen && (
+          <JalaliDatePicker
+            value={deadlineDate || todayKey}
+            onChange={(d) => {
+              setDeadlinePickerOpen(false);
+              void handleSaveDeadline(d);
+            }}
+            onClose={() => setDeadlinePickerOpen(false)}
+          />
+        )}
+      </div>
+    );
+  }
 
   return createPortal(
     <div
@@ -1601,6 +2711,9 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
     >
       <div
         ref={containerRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="جزئیات کار"
         onClick={(e) => e.stopPropagation()}
         data-open={isClosing ? 'false' : 'true'}
         dir="rtl"
@@ -1616,6 +2729,16 @@ export const TaskEditModal: React.FC<TaskEditModalProps> = ({
       >
         {isWindow ? windowLayout : sheetLayout}
         {pickers}
+        {deadlinePickerOpen && (
+          <JalaliDatePicker
+            value={deadlineDate || todayKey}
+            onChange={(d) => {
+              setDeadlinePickerOpen(false);
+              void handleSaveDeadline(d);
+            }}
+            onClose={() => setDeadlinePickerOpen(false)}
+          />
+        )}
       </div>
     </div>,
     portalTarget

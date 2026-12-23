@@ -12,6 +12,7 @@ import {
 } from '@/lib/jalali';
 import { isTaskOccurringOnDate } from '@/lib/recurrence';
 import { taskRepo } from '@/repositories';
+import { getTaskDragId } from '@/lib/taskDrag';
 import { TaskItemRow } from '@/components/stream/TaskItemRow';
 import { DayProgressRing } from '@/components/tasks/UpcomingView';
 import { cn } from '@/lib/utils';
@@ -94,9 +95,8 @@ export const CalendarThreeDayView: React.FC<CalendarThreeDayViewProps> = ({
   const handleDropOnHour = async (dateKey: string, hour: number, e: React.DragEvent) => {
     e.preventDefault();
     setDropSlot(null);
-    const raw = e.dataTransfer.getData('text/plain');
-    if (!raw.startsWith('migrate:')) return;
-    const taskId = raw.slice('migrate:'.length);
+    const taskId = getTaskDragId(e);
+    if (!taskId) return;
     const dueTime = `${hour.toString().padStart(2, '0')}:00`;
     await taskRepo.update(taskId, { due_date: dateKey, due_time: dueTime });
     onStatusChanged();

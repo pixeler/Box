@@ -12,6 +12,8 @@ export interface TaskRepository {
   getOverdueOpen(beforeDate: string): Promise<Task[]>;
   getFutureOpen(afterDate: string): Promise<Task[]>;
   duplicate(id: string): Promise<Task>;
+  /** Persist a manual sort order: the index of each id becomes its `order`. */
+  reorder(ids: string[]): Promise<void>;
 }
 
 export interface EntryRepository {
@@ -24,7 +26,13 @@ export interface NoteRepository {
   create(note: Omit<Note, 'id' | 'created_at' | 'updated_at'>): Promise<Note>;
   update(id: string, patch: Partial<Note>): Promise<Note>;
   getById(id: string): Promise<Note | null>;
-  list(filter?: { type?: 'note' | 'idea'; tag_id?: string; box_id?: string | null }): Promise<Note[]>;
+  list(filter?: {
+    type?: 'note' | 'idea';
+    tag_id?: string;
+    box_id?: string | null;
+    includeArchived?: boolean;
+    onlyArchived?: boolean;
+  }): Promise<Note[]>;
   softDelete(id: string): Promise<void>;
   duplicate(id: string): Promise<Note>;
 }

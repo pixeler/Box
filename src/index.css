@@ -36,6 +36,16 @@
 @layer base {
   :root,
   [data-theme="default-light"] {
+    /* One z-index scale for the whole app (see overlayLayer.ts). */
+    --z-base: 0;
+    --z-sticky: 10;
+    --z-sidebar: 20;
+    --z-fab: 40;
+    --z-modal-base: 200;
+    --z-popover: 500;
+    --z-toast: 700;
+    --z-tooltip: 800;
+    --z-critical: 999;
     --background: 0 0% 100%;
     --foreground: 240 10% 3.9%;
     --card: 0 0% 100%;
@@ -818,11 +828,12 @@ body {
 }
 
 .note-page-enter {
-  animation: notePageIn 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
+  /* No fill-mode: a retained transform would trap position: fixed popups. */
+  animation: notePageIn 0.24s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .note-page-exit {
-  animation: notePageOut 0.17s cubic-bezier(0.4, 0, 1, 1) both;
+  animation: notePageOut 0.17s cubic-bezier(0.4, 0, 1, 1) forwards;
   pointer-events: none;
 }
 
@@ -856,14 +867,6 @@ body {
   }
 }
 
-.animate-tooltip-in {
-  animation: tooltipFadeIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-.animate-tooltip-out {
-  animation: tooltipFadeOut 0.18s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
 /* Quick popup sleek pure-fade animation */
 @keyframes popoverFadeIn {
   0% {
@@ -878,26 +881,6 @@ body {
 
 .animate-popover-fade {
   animation: popoverFadeIn 0.14s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-/* Persian number font feature */
-.persian-nums {
-  font-feature-settings: "ss01";
-}
-
-/* Custom 4px dash, 2px gap dashed dividers */
-.border-dashed-custom-b {
-  background-image: repeating-linear-gradient(to right, rgba(0, 0, 0, 0.12) 0, rgba(0, 0, 0, 0.12) 4px, transparent 4px, transparent 6px);
-  background-position: bottom;
-  background-size: 100% 1px;
-  background-repeat: no-repeat;
-}
-
-.border-dashed-custom-r {
-  background-image: repeating-linear-gradient(to bottom, rgba(0, 0, 0, 0.12) 0, rgba(0, 0, 0, 0.12) 4px, transparent 4px, transparent 6px);
-  background-position: right;
-  background-size: 1px 100%;
-  background-repeat: no-repeat;
 }
 
 /* Smooth drag preview card expansion */
@@ -1010,44 +993,6 @@ body {
   transform-origin: center center;
   will-change: transform, opacity;
 }
-
-/* Glass Dark Pill Button for Add action in Dock */
-.add-btn-dark-glass {
-  background: rgba(28, 29, 33, 0.88);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
-  box-shadow: 
-    0 1px 2px 0 rgba(0, 0, 0, 0.18),
-    inset 0 0.5px 0.5px 0 rgba(255, 255, 255, 0.14);
-  transition: background-color 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
-}
-
-.add-btn-dark-glass:hover {
-  background: rgba(36, 37, 42, 0.84);
-  box-shadow: 
-    0 1px 3px 0 rgba(0, 0, 0, 0.22),
-    inset 0 0.5px 0.5px 0 rgba(255, 255, 255, 0.18);
-}
-
-.add-btn-dark-glass:active {
-  background: rgba(22, 23, 27, 0.94);
-  transform: scale(0.985);
-}
-
-/* Theme-inheriting Glass Pill with soft gradient and glass refraction */
-/* ==========================================================================
-   Harmonious Theme-Inherited Glass Elements (Add Button & Selected Day Capsule)
-   - One degree more neutral dark/tinted base
-   - Preserves subtle, authentic theme inheritance & specular glass sheen
-/* --------------------------------------------------------------------------
-   Focus Stroke & Neutral Track Variables - Synchronized with .theme-add-btn
-   -------------------------------------------------------------------------- */
-:root {
-  --focus-stroke-start: #3e414c;
-  --focus-stroke-end: #282a32;
-  --focus-dark-theme: #282a32;
-  --focus-track-neutral: rgba(140, 145, 160, 0.18);
-}
 [data-theme="default-light"] {
   --focus-stroke-start: #3e414c;
   --focus-stroke-end: #282a32;
@@ -1152,345 +1097,36 @@ body {
   --focus-track-neutral: rgba(255, 255, 255, 0.08);
 }
 
-.theme-glass-pill,
-.theme-add-btn {
-  color: #ffffff !important;
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  transition-property: color, background-color, border-color, box-shadow, transform, opacity;
-  transition-duration: 0.2s;
-  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.theme-holiday-btn {
-  color: #ffffff !important;
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  background: linear-gradient(135deg, #f43f5e 0%, #e11d48 50%, #be123c 100%) !important;
-  border: 1px solid rgba(255, 255, 255, 0.35) !important;
-  box-shadow: 
-    0 2px 10px -1px rgba(225, 29, 72, 0.45),
-    inset 0 1px 1.5px 0 rgba(255, 255, 255, 0.45),
-    inset 0 -0.5px 1px 0 rgba(0, 0, 0, 0.2) !important;
-  transition-property: color, background-color, border-color, box-shadow, transform, opacity;
-  transition-duration: 0.2s;
-  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.theme-holiday-btn:hover {
-  background: linear-gradient(135deg, #fb7185 0%, #f43f5e 50%, #e11d48 100%) !important;
-  border: 1px solid rgba(255, 255, 255, 0.5) !important;
-  box-shadow: 
-    0 4px 14px -1px rgba(225, 29, 72, 0.55),
-    inset 0 1px 2px 0 rgba(255, 255, 255, 0.6) !important;
-}
-
-.theme-glass-pill:active,
-.theme-add-btn:active,
-.theme-holiday-btn:active {
-  transform: scale(0.975);
-}
-
-/* Light Mode Defaults - Softer base & distinct responsive hover */
-:root .theme-glass-pill,
-:root .theme-add-btn,
-[data-theme="default-light"] .theme-glass-pill,
-[data-theme="default-light"] .theme-add-btn {
-  background: linear-gradient(135deg, #444754 0%, #2e3039 100%) !important;
-  border: 1px solid rgba(255, 255, 255, 0.28) !important;
-  box-shadow: 
-    0 2px 8px -1px rgba(0, 0, 0, 0.14),
-    inset 0 1px 1.5px 0 rgba(255, 255, 255, 0.35),
-    inset 0 -0.5px 1px 0 rgba(0, 0, 0, 0.18) !important;
-}
-
-:root .theme-glass-pill:hover,
-:root .theme-add-btn:hover,
-[data-theme="default-light"] .theme-glass-pill:hover,
-[data-theme="default-light"] .theme-add-btn:hover {
-  background: linear-gradient(135deg, #5b5f70 0%, #434654 100%) !important;
-  border: 1px solid rgba(255, 255, 255, 0.48) !important;
-  box-shadow: 
-    0 4px 14px -1px rgba(0, 0, 0, 0.2),
-    inset 0 1px 2px 0 rgba(255, 255, 255, 0.55) !important;
-}
-
-[data-theme="sky-light"] .theme-glass-pill,
-[data-theme="sky-light"] .theme-add-btn {
-  background: linear-gradient(135deg, #2b516f 0%, #1a3549 100%) !important;
-  border: 1px solid rgba(2, 132, 199, 0.4) !important;
-  box-shadow: 
-    0 2px 8px -1px rgba(0, 0, 0, 0.14),
-    0 0 8px -2px rgba(2, 132, 199, 0.25),
-    inset 0 1px 1px 0 rgba(255, 255, 255, 0.3) !important;
-}
-
-[data-theme="sky-light"] .theme-glass-pill:hover,
-[data-theme="sky-light"] .theme-add-btn:hover {
-  background: linear-gradient(135deg, #38678d 0%, #234863 100%) !important;
-  border: 1px solid rgba(56, 189, 248, 0.55) !important;
-  box-shadow: 
-    0 4px 14px -1px rgba(2, 132, 199, 0.3),
-    inset 0 1px 2px 0 rgba(255, 255, 255, 0.5) !important;
-}
-
-[data-theme="github-light"] .theme-glass-pill,
-[data-theme="github-light"] .theme-add-btn {
-  background: linear-gradient(135deg, #27415e 0%, #192b3f 100%) !important;
-  border: 1px solid rgba(9, 105, 218, 0.4) !important;
-  box-shadow: 
-    0 2px 8px -1px rgba(0, 0, 0, 0.14),
-    0 0 8px -2px rgba(9, 105, 218, 0.25),
-    inset 0 1px 1px 0 rgba(255, 255, 255, 0.3) !important;
-}
-
-[data-theme="github-light"] .theme-glass-pill:hover,
-[data-theme="github-light"] .theme-add-btn:hover {
-  background: linear-gradient(135deg, #35567b 0%, #223b56 100%) !important;
-  border: 1px solid rgba(9, 105, 218, 0.6) !important;
-  box-shadow: 
-    0 4px 14px -1px rgba(9, 105, 218, 0.3),
-    inset 0 1px 2px 0 rgba(255, 255, 255, 0.5) !important;
-}
-
-[data-theme="retro-keyboard"] .theme-glass-pill,
-[data-theme="retro-keyboard"] .theme-add-btn {
-  background: linear-gradient(135deg, #4d302d 0%, #351f1d 100%) !important;
-  border: 1px solid rgba(185, 55, 45, 0.4) !important;
-  box-shadow: 
-    0 2px 8px -1px rgba(0, 0, 0, 0.14),
-    0 0 8px -2px rgba(185, 55, 45, 0.25),
-    inset 0 1px 1px 0 rgba(255, 255, 255, 0.3) !important;
-}
-
-[data-theme="retro-keyboard"] .theme-glass-pill:hover,
-[data-theme="retro-keyboard"] .theme-add-btn:hover {
-  background: linear-gradient(135deg, #633f3a 0%, #462a27 100%) !important;
-  border: 1px solid rgba(220, 75, 60, 0.55) !important;
-  box-shadow: 
-    0 4px 14px -1px rgba(185, 55, 45, 0.3),
-    inset 0 1px 2px 0 rgba(255, 255, 255, 0.5) !important;
-}
-
-/* --------------------------------------------------------------------------
-   Dark Mode Themes: One Degree More Neutral with Theme Inheritance
-   -------------------------------------------------------------------------- */
-.dark .theme-glass-pill,
-.dark .theme-add-btn,
-[data-theme="default-dark"] .theme-glass-pill,
-[data-theme="default-dark"] .theme-add-btn {
-  background: linear-gradient(135deg, #1f2026 0%, #121317 100%) !important;
-  border: 1px solid rgba(255, 255, 255, 0.13) !important;
-  box-shadow: 
-    0 3px 12px -2px rgba(0, 0, 0, 0.55),
-    inset 0 1px 1px 0 rgba(255, 255, 255, 0.18),
-    inset 0 -0.5px 1px 0 rgba(0, 0, 0, 0.4) !important;
-}
-
-.dark .theme-glass-pill:hover,
-.dark .theme-add-btn:hover,
-[data-theme="default-dark"] .theme-glass-pill:hover,
-[data-theme="default-dark"] .theme-add-btn:hover {
-  background: linear-gradient(135deg, #272830 0%, #17181e 100%) !important;
-  border-color: rgba(255, 255, 255, 0.22) !important;
-  box-shadow: 
-    0 4px 16px -2px rgba(0, 0, 0, 0.65),
-    inset 0 1px 1.5px 0 rgba(255, 255, 255, 0.24) !important;
-}
-
-[data-theme="github-dark"] .theme-glass-pill,
-[data-theme="github-dark"] .theme-add-btn {
-  background: linear-gradient(135deg, #121822 0%, #0c1017 100%) !important;
-  border: 1px solid rgba(88, 166, 255, 0.28) !important;
-  box-shadow: 
-    0 3px 12px -2px rgba(0, 0, 0, 0.55),
-    0 0 10px -2px rgba(56, 139, 253, 0.2),
-    inset 0 1px 1px 0 rgba(255, 255, 255, 0.18),
-    inset 0 -0.5px 1px 0 rgba(0, 0, 0, 0.4) !important;
-}
-
-[data-theme="github-dark"] .theme-glass-pill:hover,
-[data-theme="github-dark"] .theme-add-btn:hover {
-  background: linear-gradient(135deg, #17212e 0%, #0f151e 100%) !important;
-  border-color: rgba(88, 166, 255, 0.48) !important;
-  box-shadow: 
-    0 4px 16px -2px rgba(0, 0, 0, 0.65),
-    0 0 14px 0 rgba(56, 139, 253, 0.35),
-    inset 0 1px 1.5px 0 rgba(255, 255, 255, 0.25) !important;
-}
-
-[data-theme="miku-dark"] .theme-glass-pill,
-[data-theme="miku-dark"] .theme-add-btn {
-  background: linear-gradient(135deg, #0e1a18 0%, #081211 100%) !important;
-  border: 1px solid rgba(57, 197, 187, 0.3) !important;
-  box-shadow: 
-    0 3px 12px -2px rgba(0, 0, 0, 0.55),
-    0 0 10px -2px rgba(57, 197, 187, 0.2),
-    inset 0 1px 1px 0 rgba(255, 255, 255, 0.18),
-    inset 0 -0.5px 1px 0 rgba(0, 0, 0, 0.4) !important;
-}
-
-[data-theme="miku-dark"] .theme-glass-pill:hover,
-[data-theme="miku-dark"] .theme-add-btn:hover {
-  background: linear-gradient(135deg, #132422 0%, #0b1917 100%) !important;
-  border-color: rgba(57, 197, 187, 0.5) !important;
-  box-shadow: 
-    0 4px 16px -2px rgba(0, 0, 0, 0.65),
-    0 0 14px 0 rgba(57, 197, 187, 0.35),
-    inset 0 1px 1.5px 0 rgba(255, 255, 255, 0.25) !important;
-}
-
-[data-theme="caffeine-dark"] .theme-glass-pill,
-[data-theme="caffeine-dark"] .theme-add-btn {
-  background: linear-gradient(135deg, #1e1713 0%, #130e0b 100%) !important;
-  border: 1px solid rgba(224, 130, 68, 0.3) !important;
-  box-shadow: 
-    0 3px 12px -2px rgba(0, 0, 0, 0.55),
-    0 0 10px -2px rgba(224, 130, 68, 0.2),
-    inset 0 1px 1px 0 rgba(255, 255, 255, 0.18),
-    inset 0 -0.5px 1px 0 rgba(0, 0, 0, 0.4) !important;
-}
-
-[data-theme="caffeine-dark"] .theme-glass-pill:hover,
-[data-theme="caffeine-dark"] .theme-add-btn:hover {
-  background: linear-gradient(135deg, #281f1a 0%, #19120e 100%) !important;
-  border-color: rgba(224, 130, 68, 0.5) !important;
-  box-shadow: 
-    0 4px 16px -2px rgba(0, 0, 0, 0.65),
-    0 0 14px 0 rgba(224, 130, 68, 0.35),
-    inset 0 1px 1.5px 0 rgba(255, 255, 255, 0.25) !important;
-}
-
-[data-theme="rose-pine-dark"] .theme-glass-pill,
-[data-theme="rose-pine-dark"] .theme-add-btn {
-  background: linear-gradient(135deg, #1e151b 0%, #130d12 100%) !important;
-  border: 1px solid rgba(235, 111, 146, 0.3) !important;
-  box-shadow: 
-    0 3px 12px -2px rgba(0, 0, 0, 0.55),
-    0 0 10px -2px rgba(235, 111, 146, 0.2),
-    inset 0 1px 1px 0 rgba(255, 255, 255, 0.18),
-    inset 0 -0.5px 1px 0 rgba(0, 0, 0, 0.4) !important;
-}
-
-[data-theme="rose-pine-dark"] .theme-glass-pill:hover,
-[data-theme="rose-pine-dark"] .theme-add-btn:hover {
-  background: linear-gradient(135deg, #271c24 0%, #181117 100%) !important;
-  border-color: rgba(235, 111, 146, 0.5) !important;
-  box-shadow: 
-    0 4px 16px -2px rgba(0, 0, 0, 0.65),
-    0 0 14px 0 rgba(235, 111, 146, 0.35),
-    inset 0 1px 1.5px 0 rgba(255, 255, 255, 0.25) !important;
-}
-
-[data-theme="dracula-dark"] .theme-glass-pill,
-[data-theme="dracula-dark"] .theme-add-btn {
-  background: linear-gradient(135deg, #1c1a26 0%, #121019 100%) !important;
-  border: 1px solid rgba(189, 147, 249, 0.3) !important;
-  box-shadow: 0 3px 12px -2px rgba(0, 0, 0, 0.55), 0 0 10px -2px rgba(189, 147, 249, 0.2), inset 0 1px 1px 0 rgba(255, 255, 255, 0.18) !important;
-}
-[data-theme="dracula-dark"] .theme-glass-pill:hover,
-[data-theme="dracula-dark"] .theme-add-btn:hover {
-  background: linear-gradient(135deg, #252233 0%, #171520 100%) !important;
-  border-color: rgba(189, 147, 249, 0.5) !important;
-  box-shadow: 0 4px 16px -2px rgba(0, 0, 0, 0.65), 0 0 14px 0 rgba(189, 147, 249, 0.35), inset 0 1px 1.5px 0 rgba(255, 255, 255, 0.25) !important;
-}
-
-[data-theme="one-dark"] .theme-glass-pill,
-[data-theme="one-dark"] .theme-add-btn {
-  background: linear-gradient(135deg, #181b22 0%, #0f1217 100%) !important;
-  border: 1px solid rgba(97, 175, 239, 0.3) !important;
-  box-shadow: 0 3px 12px -2px rgba(0, 0, 0, 0.55), 0 0 10px -2px rgba(97, 175, 239, 0.2), inset 0 1px 1px 0 rgba(255, 255, 255, 0.18) !important;
-}
-[data-theme="one-dark"] .theme-glass-pill:hover,
-[data-theme="one-dark"] .theme-add-btn:hover {
-  background: linear-gradient(135deg, #1f232c 0%, #13171e 100%) !important;
-  border-color: rgba(97, 175, 239, 0.5) !important;
-  box-shadow: 0 4px 16px -2px rgba(0, 0, 0, 0.65), 0 0 14px 0 rgba(97, 175, 239, 0.35), inset 0 1px 1.5px 0 rgba(255, 255, 255, 0.25) !important;
-}
-
-[data-theme="nord-dark"] .theme-glass-pill,
-[data-theme="nord-dark"] .theme-add-btn {
-  background: linear-gradient(135deg, #171b22 0%, #0f1218 100%) !important;
-  border: 1px solid rgba(136, 192, 208, 0.3) !important;
-  box-shadow: 0 3px 12px -2px rgba(0, 0, 0, 0.55), 0 0 10px -2px rgba(136, 192, 208, 0.2), inset 0 1px 1px 0 rgba(255, 255, 255, 0.18) !important;
-}
-[data-theme="nord-dark"] .theme-glass-pill:hover,
-[data-theme="nord-dark"] .theme-add-btn:hover {
-  background: linear-gradient(135deg, #1f242e 0%, #131820 100%) !important;
-  border-color: rgba(136, 192, 208, 0.5) !important;
-  box-shadow: 0 4px 16px -2px rgba(0, 0, 0, 0.65), 0 0 14px 0 rgba(136, 192, 208, 0.35), inset 0 1px 1.5px 0 rgba(255, 255, 255, 0.25) !important;
-}
-
-[data-theme="tokyo-night"] .theme-glass-pill,
-[data-theme="tokyo-night"] .theme-add-btn {
-  background: linear-gradient(135deg, #161624 0%, #0d0e17 100%) !important;
-  border: 1px solid rgba(187, 154, 247, 0.3) !important;
-  box-shadow: 0 3px 12px -2px rgba(0, 0, 0, 0.55), 0 0 10px -2px rgba(187, 154, 247, 0.2), inset 0 1px 1px 0 rgba(255, 255, 255, 0.18) !important;
-}
-[data-theme="tokyo-night"] .theme-glass-pill:hover,
-[data-theme="tokyo-night"] .theme-add-btn:hover {
-  background: linear-gradient(135deg, #1d1e30 0%, #11121d 100%) !important;
-  border-color: rgba(187, 154, 247, 0.5) !important;
-  box-shadow: 0 4px 16px -2px rgba(0, 0, 0, 0.65), 0 0 14px 0 rgba(187, 154, 247, 0.35), inset 0 1px 1.5px 0 rgba(255, 255, 255, 0.25) !important;
-}
-
-[data-theme="solarized-light"] .theme-glass-pill,
-[data-theme="solarized-light"] .theme-add-btn {
-  background: linear-gradient(135deg, #2d4c50 0%, #1a3337 100%) !important;
-  border: 1px solid rgba(42, 161, 152, 0.4) !important;
-  box-shadow: 0 2px 8px -1px rgba(0, 0, 0, 0.14), 0 0 8px -2px rgba(42, 161, 152, 0.25), inset 0 1px 1px 0 rgba(255, 255, 255, 0.3) !important;
-}
-
-[data-theme="solarized-light"] .theme-glass-pill:hover,
-[data-theme="solarized-light"] .theme-add-btn:hover {
-  background: linear-gradient(135deg, #3d6368 0%, #26464b 100%) !important;
-  border: 1px solid rgba(42, 161, 152, 0.6) !important;
-  box-shadow: 0 4px 14px -1px rgba(42, 161, 152, 0.3), inset 0 1px 2px 0 rgba(255, 255, 255, 0.5) !important;
-}
-
-[data-theme="one-light"] .theme-glass-pill,
-[data-theme="one-light"] .theme-add-btn {
-  background: linear-gradient(135deg, #283e5e 0%, #18283d 100%) !important;
-  border: 1px solid rgba(64, 120, 242, 0.4) !important;
-  box-shadow: 0 2px 8px -1px rgba(0, 0, 0, 0.14), 0 0 8px -2px rgba(64, 120, 242, 0.25), inset 0 1px 1px 0 rgba(255, 255, 255, 0.3) !important;
-}
-
-[data-theme="one-light"] .theme-glass-pill:hover,
-[data-theme="one-light"] .theme-add-btn:hover {
-  background: linear-gradient(135deg, #37537d 0%, #223755 100%) !important;
-  border: 1px solid rgba(64, 120, 242, 0.6) !important;
-  box-shadow: 0 4px 14px -1px rgba(64, 120, 242, 0.3), inset 0 1px 2px 0 rgba(255, 255, 255, 0.5) !important;
-}
-
-[data-theme="nord-light"] .theme-glass-pill,
-[data-theme="nord-light"] .theme-add-btn {
-  background: linear-gradient(135deg, #2a3b53 0%, #182638 100%) !important;
-  border: 1px solid rgba(94, 129, 172, 0.4) !important;
-  box-shadow: 0 2px 8px -1px rgba(0, 0, 0, 0.14), 0 0 8px -2px rgba(94, 129, 172, 0.25), inset 0 1px 1px 0 rgba(255, 255, 255, 0.3) !important;
-}
-
-[data-theme="nord-light"] .theme-glass-pill:hover,
-[data-theme="nord-light"] .theme-add-btn:hover {
-  background: linear-gradient(135deg, #3a506f 0%, #23374f 100%) !important;
-  border: 1px solid rgba(94, 129, 172, 0.6) !important;
-  box-shadow: 0 4px 14px -1px rgba(94, 129, 172, 0.3), inset 0 1px 2px 0 rgba(255, 255, 255, 0.5) !important;
-}
-
-[data-theme="rose-pine-dawn"] .theme-glass-pill,
-[data-theme="rose-pine-dawn"] .theme-add-btn {
-  background: linear-gradient(135deg, #4d313a 0%, #331f26 100%) !important;
-  border: 1px solid rgba(180, 99, 122, 0.4) !important;
-  box-shadow: 0 2px 8px -1px rgba(0, 0, 0, 0.14), 0 0 8px -2px rgba(180, 99, 122, 0.25), inset 0 1px 1px 0 rgba(255, 255, 255, 0.3) !important;
-}
-
-[data-theme="rose-pine-dawn"] .theme-glass-pill:hover,
-[data-theme="rose-pine-dawn"] .theme-add-btn:hover {
-  background: linear-gradient(135deg, #63404c 0%, #442a33 100%) !important;
-  border: 1px solid rgba(180, 99, 122, 0.6) !important;
-  box-shadow: 0 4px 14px -1px rgba(180, 99, 122, 0.3), inset 0 1px 2px 0 rgba(255, 255, 255, 0.5) !important;
-}
-
 /* BlockNote Notion-like Editor RTL & Typography */
+/* Tag text colours in BlockNote (stored as data-value = preset dot colour). */
+.blocknote-editor-wrapper [data-style-type="textColor"][data-value="#e2e8f0"] { color: #e2e8f0; }
+.blocknote-editor-wrapper [data-style-type="textColor"][data-value="#cbd5e1"] { color: #cbd5e1; }
+.blocknote-editor-wrapper [data-style-type="textColor"][data-value="#94a3b8"] { color: #94a3b8; }
+.blocknote-editor-wrapper [data-style-type="textColor"][data-value="#64748b"] { color: #64748b; }
+.blocknote-editor-wrapper [data-style-type="textColor"][data-value="#475569"] { color: #475569; }
+.blocknote-editor-wrapper [data-style-type="textColor"][data-value="#334155"] { color: #334155; }
+.blocknote-editor-wrapper [data-style-type="textColor"][data-value="#1e293b"] { color: #1e293b; }
+.blocknote-editor-wrapper [data-style-type="textColor"][data-value="#f43f5e"] { color: #f43f5e; }
+.blocknote-editor-wrapper [data-style-type="textColor"][data-value="#ef4444"] { color: #ef4444; }
+.blocknote-editor-wrapper [data-style-type="textColor"][data-value="#fb7185"] { color: #fb7185; }
+.blocknote-editor-wrapper [data-style-type="textColor"][data-value="#f97316"] { color: #f97316; }
+.blocknote-editor-wrapper [data-style-type="textColor"][data-value="#f59e0b"] { color: #f59e0b; }
+.blocknote-editor-wrapper [data-style-type="textColor"][data-value="#d4a017"] { color: #d4a017; }
+.blocknote-editor-wrapper [data-style-type="textColor"][data-value="#eab308"] { color: #eab308; }
+.blocknote-editor-wrapper [data-style-type="textColor"][data-value="#84cc16"] { color: #84cc16; }
+.blocknote-editor-wrapper [data-style-type="textColor"][data-value="#22c55e"] { color: #22c55e; }
+.blocknote-editor-wrapper [data-style-type="textColor"][data-value="#10b981"] { color: #10b981; }
+.blocknote-editor-wrapper [data-style-type="textColor"][data-value="#14b8a6"] { color: #14b8a6; }
+.blocknote-editor-wrapper [data-style-type="textColor"][data-value="#06b6d4"] { color: #06b6d4; }
+.blocknote-editor-wrapper [data-style-type="textColor"][data-value="#0ea5e9"] { color: #0ea5e9; }
+.blocknote-editor-wrapper [data-style-type="textColor"][data-value="#3b82f6"] { color: #3b82f6; }
+.blocknote-editor-wrapper [data-style-type="textColor"][data-value="#6366f1"] { color: #6366f1; }
+.blocknote-editor-wrapper [data-style-type="textColor"][data-value="#8b5cf6"] { color: #8b5cf6; }
+.blocknote-editor-wrapper [data-style-type="textColor"][data-value="#a855f7"] { color: #a855f7; }
+.blocknote-editor-wrapper [data-style-type="textColor"][data-value="#d946ef"] { color: #d946ef; }
+.blocknote-editor-wrapper [data-style-type="textColor"][data-value="#ec4899"] { color: #ec4899; }
+.blocknote-editor-wrapper [data-style-type="textColor"][data-value="#92400e"] { color: #92400e; }
+
 .blocknote-editor-wrapper {
   direction: rtl;
   text-align: right;
@@ -1516,11 +1152,14 @@ body {
 .blocknote-editor-wrapper .bn-editor {
   direction: rtl;
   text-align: right;
-  /* Preserve left gutter for side menu (add button + drag handle) to avoid clipping on mobile */
-  padding-left: 54px !important;
-  padding-right: 8px !important;
   font-size: 1rem;
   line-height: 1.75;
+}
+
+/* Note text size scales through font-size (not CSS zoom), so Floating UI and
+   BlockNote popup coordinates stay accurate. */
+.note-document-scroller .blocknote-editor-wrapper .bn-editor {
+  font-size: calc(16px * var(--note-font-scale, 1)) !important;
 }
 
 .blocknote-editor-wrapper .bn-block-content {
@@ -1919,47 +1558,6 @@ body {
   border-bottom: 1px solid hsl(var(--border) / 0.55);
 }
 
-.cal-dashed-col {
-  background-image: linear-gradient(to bottom, hsl(var(--border) / 0.65) 33.33%, transparent 33.33%);
-  background-position: left;
-  background-size: 1px 6px;
-  background-repeat: repeat-y;
-}
-
-.cal-dashed-row {
-  background-image: linear-gradient(to right, hsl(var(--border) / 0.65) 33.33%, transparent 33.33%);
-  background-position: bottom;
-  background-size: 6px 1px;
-  background-repeat: repeat-x;
-}
-
-/* Holiday Glass Pill for Selected Holiday in Weekly Strip & Calendar */
-.holiday-glass-pill {
-  color: #ffffff !important;
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  transition-property: color, background-color, border-color, box-shadow, transform, opacity;
-  transition-duration: 0.2s;
-  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
-  background: linear-gradient(135deg, #e11d48 0%, #be123c 50%, #9f1239 100%) !important;
-  border: 1px solid rgba(255, 255, 255, 0.28) !important;
-  box-shadow: 
-    0 2px 10px -1px rgba(225, 29, 72, 0.45),
-    inset 0 1px 1px 0 rgba(255, 255, 255, 0.35),
-    inset 0 -0.5px 1px 0 rgba(0, 0, 0, 0.2) !important;
-}
-
-.holiday-glass-pill:hover {
-  background: linear-gradient(135deg, #f43f5e 0%, #e11d48 50%, #be123c 100%) !important;
-  box-shadow: 
-    0 3px 14px -1px rgba(225, 29, 72, 0.55),
-    inset 0 1px 1.5px 0 rgba(255, 255, 255, 0.45) !important;
-}
-
-.holiday-glass-pill:active {
-  transform: scale(0.975);
-}
-
 /* Rotating gradient stroke animation for Add Button */
 @keyframes spin-slow {
   from {
@@ -1968,10 +1566,6 @@ body {
   to {
     transform: rotate(360deg);
   }
-}
-
-.animate-spin-slow {
-  animation: spin-slow 3.5s linear infinite;
 }
 
 /* ==========================================================================
@@ -2476,7 +2070,7 @@ html[data-theme="gravity-dark"] [aria-label='روزهای ماه'] button:not(:d
     0 1px 4px -1px rgb(0 0 0 / 0.42);
 }
 
-html[data-theme="gravity-dark"] [aria-label='روزهای ماه'] button[aria-pressed='true'] {
+html[data-theme="gravity-dark"] [aria-label='روزهای ماه'] button[aria-pressed='true']:not([data-holiday='true']) {
   background-color: #1f1e26;
   box-shadow:
     inset 0 0 0 1px hsl(0 0% 100% / 0.06),
@@ -2484,7 +2078,7 @@ html[data-theme="gravity-dark"] [aria-label='روزهای ماه'] button[aria-p
     0 1px 5px -1px rgb(0 0 0 / 0.48);
 }
 
-html[data-theme="gravity-dark"] [aria-label='روزهای ماه'] button[aria-pressed='true']:hover {
+html[data-theme="gravity-dark"] [aria-label='روزهای ماه'] button[aria-pressed='true']:not([data-holiday='true']):hover {
   background-color: #24232c;
   box-shadow:
     inset 0 0 0 1px hsl(0 0% 100% / 0.085),
@@ -2594,13 +2188,6 @@ html[data-theme="gravity-dark"] .app-desktop-titlebar-band {
     border-radius: 12px;
     border: 1px solid #1e1d24;
   }
-}
-
-html[data-theme="gravity-dark"] .overdue-summary-card {
-  border-radius: 14px;
-  background-color: rgb(31 30 38 / 0.34);
-  border-color: hsl(0 0% 100% / 0.065);
-  box-shadow: inset 0 1px 0 hsl(0 0% 100% / 0.045);
 }
 
 /* Concentric Antigravity corner scale inside the 12px main container:
@@ -2772,19 +2359,6 @@ html[data-theme="gravity-dark"] .sidebar-row-icon-btn:hover {
   --focus-track-neutral: rgba(255, 255, 255, 0.08);
 }
 
-[data-theme="gravity-dark"] .theme-glass-pill,
-[data-theme="gravity-dark"] .theme-add-btn {
-  background: linear-gradient(135deg, #25242c 0%, #17161d 100%) !important;
-  border: 1px solid #2e2d36 !important;
-  box-shadow: 0 4px 14px -2px rgb(0 0 0 / 0.65) !important;
-}
-
-[data-theme="gravity-dark"] .theme-glass-pill:hover,
-[data-theme="gravity-dark"] .theme-add-btn:hover {
-  background: linear-gradient(135deg, #2e2d36 0%, #1d1c24 100%) !important;
-  border-color: #3d3c47 !important;
-}
-
 /* ==========================================================================
    Today <-> All Tasks horizontal split & fullscreen motion
    Purely horizontal push/pull: Inbox enters from the left pushing Today right;
@@ -2862,11 +2436,24 @@ html[data-text-scale="lg"] {
   font-size: 17.5px;
 }
 
-html[data-font="dana"] body {
-  font-family: 'Dana', 'Estedad', system-ui, sans-serif;
+html[data-font="dana"] body,
+html[data-font="dana"] .font-sans {
+  font-family: 'Dana', system-ui, sans-serif;
 }
-html[data-font="darvish"] body {
-  font-family: 'Darvish', 'Dana', system-ui, sans-serif;
+html[data-font="estedad"] body,
+html[data-font="estedad"] .font-sans {
+  font-family: 'Estedad', 'Dana', system-ui, sans-serif;
+}
+html[data-font="pishkhan"] body,
+html[data-font="pishkhan"] .font-sans {
+  font-family: 'Vazirmatn', 'Segoe UI', Tahoma, sans-serif;
+}
+html[data-font="system"] body,
+html[data-font="system"] .font-sans {
+  font-family: system-ui, -apple-system, 'Segoe UI', Tahoma, sans-serif;
+}
+html[data-heading-font="inherit"] .font-darvish {
+  font-family: inherit !important;
 }
 
 /* 1) Dark Sidebar + Light Main Workspace */
@@ -2877,6 +2464,7 @@ html[data-surface="dark-sidebar"] {
 }
 
 html[data-surface="dark-sidebar"] aside[aria-label='ناوبری اصلی'],
+html[data-surface="dark-sidebar"] .app-top-utility-bar,
 html[data-surface="dark-sidebar"] .app-desktop-titlebar {
   color-scheme: dark;
   --foreground: 240 14% 94%;
@@ -2901,6 +2489,7 @@ html[data-surface="light-sidebar"] {
 }
 
 html[data-surface="light-sidebar"] aside[aria-label='ناوبری اصلی'],
+html[data-surface="light-sidebar"] .app-top-utility-bar,
 html[data-surface="light-sidebar"] .app-desktop-titlebar {
   color-scheme: light;
   --foreground: 240 10% 10%;

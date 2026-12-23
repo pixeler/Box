@@ -34,8 +34,19 @@ export class DexieNoteRepository implements NoteRepository {
     return n || null;
   }
 
-  async list(filter?: { type?: 'note' | 'idea'; tag_id?: string; box_id?: string | null }): Promise<Note[]> {
+  async list(filter?: {
+    type?: 'note' | 'idea';
+    tag_id?: string;
+    box_id?: string | null;
+    includeArchived?: boolean;
+    onlyArchived?: boolean;
+  }): Promise<Note[]> {
     let items = await db.notes.orderBy('created_at').reverse().toArray();
+    if (filter?.onlyArchived) {
+      items = items.filter((n) => Boolean(n.archived));
+    } else if (!filter?.includeArchived) {
+      items = items.filter((n) => !n.archived);
+    }
     if (filter?.type) {
       items = items.filter((n) => n.type === filter.type);
     }

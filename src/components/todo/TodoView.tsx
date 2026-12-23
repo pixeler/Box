@@ -19,7 +19,7 @@ import { TaskItemRow } from '@/components/stream/TaskItemRow';
 import { Segmented } from '@/components/ui/segmented';
 
 /** What the all-tasks screen shows, and in what order. */
-export type TodoFilter = 'all' | 'open' | 'overdue' | 'done';
+export type TodoFilter = 'all' | 'open' | 'overdue' | 'done' | 'inbox';
 export type TodoSort = 'due' | 'priority' | 'created' | 'title';
 
 const isRecurringTask = (task: Task): boolean =>
@@ -149,7 +149,14 @@ export const TodoView: React.FC<TodoViewProps> = ({
                 const due = extractDateOnly(task.due_date);
                 return Boolean(due) && due < todayKey;
               })
-            : active;
+            : filter === 'inbox'
+              ? active.filter(
+                  (task) =>
+                    task.status === 'open' &&
+                    !extractDateOnly(task.due_date) &&
+                    !task.box_id
+                )
+              : active;
     return [...scoped].sort(compareTasks(sort));
   }, [allTasks, filter, sort, todayKey]);
 

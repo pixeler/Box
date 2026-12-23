@@ -1,14 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { createReactBlockSpec } from '@blocknote/react';
 import type { BlockNoteEditor } from '@blocknote/core';
-import type { Box, Note, Task } from '@/types/models';
+import type { Box, CustomView, Note, Task } from '@/types/models';
 import { boxRepo, noteRepo, taskRepo } from '@/repositories';
 import { collectDescendantBoxIds } from '@/lib/boxViews';
-import { toPersianDigits } from '@/lib/jalali';
+import {
+  applyCustomViewToTasks,
+  CUSTOM_VIEWS_CHANGED_EVENT,
+  listCustomViews,
+} from '@/lib/customViews';
+import { getTodayJalaliKey, toPersianDigits } from '@/lib/jalali';
 import { cn } from '@/lib/utils';
 import { keepKeyboardInTheNote, swallowTypingKeys } from './keyGuards';
+import { TaskComposer } from '@/components/tasks/TaskComposer';
 import {
-  RiAddLine,
   RiCheckboxBlankCircleLine,
   RiCheckboxCircleFill,
   RiFileTextLine,
@@ -24,20 +29,22 @@ const EmbeddedBoxView: React.FC<{
   editor: BlockNoteEditor<any, any, any>;
 }> = ({ boxId, layout, blockId, editor }) => {
   const [boxes, setBoxes] = useState<Box[]>([]);
+  const [customViews, setCustomViews] = useState<CustomView[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [notes, setNotes] = useState<Note[]>([]);
-  const [quickTitle, setQuickTitle] = useState('');
 
   const load = useCallback(async () => {
     try {
-      const [allBoxes, allTasks, allNotes] = await Promise.all([
+      const [allBoxes, allTasks, allNotes, allViews] = await Promise.all([
         boxRepo.list(),
         taskRepo.list(),
         noteRepo.list(),
+        listCustomViews(),
       ]);
       setBoxes(allBoxes);
       setTasks(allTasks);
       setNotes(allNotes);
+      setCustomViews(allViews);
     } catch {}
   }, []);
 
@@ -45,11 +52,21 @@ const EmbeddedBoxView: React.FC<{
     void load();
     const refresh = () => void load();
     window.addEventListener('box:data-changed', refresh);
-    return () => window.removeEventListener('box:data-changed', refresh);
+    window.addEventListener(CUSTOM_VIEWS_CHANGED_EVENT, refresh);
+    return () => {
+      window.removeEventListener('box:data-changed', refresh);
+      window.removeEventListener(CUSTOM_VIEWS_CHANGED_EVENT, refresh);
+    };
   }, [load]);
 
+  const selectedCustomView = useMemo(() => {
+    if (!boxId.startsWith('view:')) return null;
+    const vid = boxId.slice(5);
+    return customViews.find((v) => v.id === vid) ?? null;
+  }, [boxId, customViews]);
+
   const selectedBox = useMemo(
-    () => (boxId ? boxes.find((b) => b.id === boxId) ?? null : null),
+    () => (boxId && !boxId.startsWith('view:') ? boxes.find((b) => b.id === boxId) ?? null : null),
     [boxes, boxId]
   );
 
@@ -59,9 +76,10 @@ const EmbeddedBoxView: React.FC<{
   }, [selectedBox, boxes]);
 
   const visibleTasks = useMemo(() => {
+    if (selectedCustomView) return applyCustomViewToTasks(tasks, selectedCustomView);
     if (!scopedIds) return tasks.filter((t) => t.status === 'open').slice(0, 8);
     return tasks.filter((t) => t.box_id && scopedIds.has(t.box_id));
-  }, [tasks, scopedIds]);
+  }, [tasks, scopedIds, selectedCustomView]);
 
   const visibleNotes = useMemo(() => {
     if (!scopedIds) return [];
@@ -80,25 +98,8 @@ const EmbeddedBoxView: React.FC<{
   };
 
   const handleToggleTask = async (task: Task) => {
-    const nextStatus = task.status === 'done' ? 'open' : 'done';
-    setTasks((prev) => prev.map((t) => (t.id === task.id ? { ...t, status: nextStatus } : t)));
-    await taskRepo.update(task.id, { status: nextStatus });
-    window.dispatchEvent(new CustomEvent('box:data-changed'));
-  };
-
-  const handleAddTask = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const title = quickTitle.trim();
-    if (!title) return;
-    setQuickTitle('');
-    const created = await taskRepo.create({
-      entry_id: null,
-      box_id: selectedBox?.id ?? null,
-      title,
-      status: 'open',
-      tag_ids: [],
-    });
-    setTasks((prev) => [created, ...prev]);
+    const updated = await taskRepo.toggleDone(task.id, getTodayJalaliKey());
+    setTasks((prev) => prev.map((t) => (t.id === task.id ? { ...t, ...updated } : t)));
     window.dispatchEvent(new CustomEvent('box:data-changed'));
   };
 
@@ -122,11 +123,24 @@ const EmbeddedBoxView: React.FC<{
             className="rounded-md border border-border/60 bg-background/80 px-2 py-1 text-[12px] font-semibold text-foreground outline-none"
           >
             <option value="">همه کارهای باز</option>
-            {boxes.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.title}
-              </option>
-            ))}
+            {customViews.length > 0 && (
+              <optgroup label="نماهای سفارشی">
+                {customViews.map((v) => (
+                  <option key={v.id} value={`view:${v.id}`}>
+                    {v.icon ? `${v.icon} ` : ''}{v.title}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            {boxes.length > 0 && (
+              <optgroup label="باکس‌ها">
+                {boxes.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.title}
+                  </option>
+                ))}
+              </optgroup>
+            )}
           </select>
           <span className="rounded-full bg-secondary/70 px-1.5 py-0.5 text-[10px] tabular-nums text-muted-foreground">
             {toPersianDigits(visibleTasks.length + visibleNotes.length)}
@@ -222,28 +236,15 @@ const EmbeddedBoxView: React.FC<{
       </div>
 
       {/* Inline quick-add task inside the live view block */}
-      <form
-        onSubmit={(e) => void handleAddTask(e)}
-        onMouseDown={keepKeyboardInTheNote}
-        onKeyDown={swallowTypingKeys}
-        className="mt-2 flex items-center gap-1.5"
-      >
-        <RiAddLine className="size-3.5 shrink-0 text-muted-foreground" />
-        <input
-          value={quickTitle}
-          onChange={(e) => setQuickTitle(e.target.value)}
+      <div className="mt-2" onMouseDown={keepKeyboardInTheNote} onKeyDown={swallowTypingKeys}>
+        <TaskComposer
+          variant="bar"
+          defaultBoxId={selectedBox?.id ?? null}
           placeholder="افزودن کار زنده در این ویو..."
-          className="h-7 flex-1 bg-transparent text-[12px] text-foreground outline-none placeholder:text-muted-foreground/70"
+          className="border-0 bg-transparent p-0"
+          onCreated={() => void load()}
         />
-        {quickTitle.trim() && (
-          <button
-            type="submit"
-            className="rounded-md bg-foreground px-2 py-0.5 text-[11px] font-medium text-background cursor-pointer"
-          >
-            افزودن
-          </button>
-        )}
-      </form>
+      </div>
     </div>
   );
 };

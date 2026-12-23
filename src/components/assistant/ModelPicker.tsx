@@ -88,7 +88,7 @@ export const ModelPicker: React.FC<ModelPickerProps> = ({
           side={side}
           align="start"
           sideOffset={8}
-          className="z-[420] w-[280px] rounded-[10px] border border-border bg-popover p-1 text-popover-foreground shadow-2xl outline-none"
+          className="z-[var(--z-popover)] w-[280px] rounded-[10px] border border-border bg-popover p-1 text-popover-foreground shadow-2xl outline-none"
         >
           <div className="flex items-center justify-between px-2 pb-1 pt-1.5">
             <span className="text-[10.5px] font-medium text-subtle">مدل‌های در دسترس</span>

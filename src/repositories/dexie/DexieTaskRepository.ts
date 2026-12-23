@@ -59,6 +59,12 @@ export class DexieTaskRepository implements TaskRepository {
       items = items.filter((item) => item.status !== 'dropped');
     }
 
+    if (filter?.onlyArchived) {
+      items = items.filter((item) => Boolean(item.archived));
+    } else if (!filter?.includeArchived) {
+      items = items.filter((item) => !item.archived);
+    }
+
     if (filter?.due_date) {
       const targetDate = extractDateOnly(filter.due_date);
       items = items.filter((item) => isTaskOccurringOnDate(item, targetDate));
@@ -226,6 +232,20 @@ export class DexieTaskRepository implements TaskRepository {
         return taskDate !== '' && taskDate > normAfter;
       })
       .sort((a, b) => extractDateOnly(a.due_date).localeCompare(extractDateOnly(b.due_date)));
+  }
+
+  async reorder(ids: string[]): Promise<void> {
+    const now = new Date().toISOString();
+    await db.transaction('rw', db.tasks, async () => {
+      for (let index = 0; index < ids.length; index++) {
+        const existing = await db.tasks.get(ids[index]);
+        if (!existing) continue;
+        await db.tasks.put({ ...existing, order: index, updated_at: now });
+      }
+    });
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('task-updated'));
+    }
   }
 
   async duplicate(id: string): Promise<Task> {

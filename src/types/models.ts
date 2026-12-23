@@ -8,8 +8,14 @@ export interface Entry {
   processed: boolean; // آیا پارس/طبقه‌بندی شده؟
 }
 
-export type ItemStatus = "open" | "done" | "dropped" | "migrated";
+export type ItemStatus = "open" | "in_progress" | "waiting" | "done" | "dropped" | "migrated";
 export type TimeOfDay = "anytime" | "morning" | "day" | "evening";
+export type ScheduleBucket = "week" | "month" | "someday";
+
+export interface TaskHistoryEntry {
+  at: string; // ISO
+  text: string;
+}
 
 export interface Subtask {
   id: string;
@@ -24,15 +30,23 @@ export interface Task {
   title: string;
   description?: string;
   status: ItemStatus;
+  waiting_until?: string | null; // تاریخ یا ISO پایان حالت «در انتظار»
+  schedule_bucket?: ScheduleBucket | null; // زمان‌بندی منعطف: این هفته / این ماه / روزی
   time_of_day?: TimeOfDay; // دسته‌بندی زمانی روز: هر زمان / صبح / طول روز / عصر و شب
   due_date?: string; // تاریخ شمسی YYYY/MM/DD یا ISO YYYY-MM-DD
   due_time?: string; // زمان مثلا 10:30 یا 10:30-11:30
+  deadline_date?: string; // مهلت نهایی (جدا از تاریخ انجام کار)
   duration_minutes?: number; // مدت زمان به دقیقه
+  tracked_minutes?: number; // مجموع زمان ثبت‌شده توسط تایم‌تراکر
+  archived?: boolean;
+  archived_at?: string;
   priority?: 1 | 2 | 3; // ! / !! / !!!
   tag_ids: string[];
-  recurrence_rule?: string; // RRULE-like string یا "daily", "weekly", etc.
+  recurrence_rule?: string; // RRULE-like string یا "daily", "weekly", "every:2:week", etc.
   recurrence_start_date?: string; // تاریخ شروع تکرار (YYYY/MM/DD)
   recurrence_end_date?: string | null; // تاریخ پایان تکرار (YYYY/MM/DD) یا null
+  recurrence_end_count?: number | null; // پایان پس از N بار انجام
+  is_habit?: boolean; // نمایش در صفحه عادت‌ها و محاسبه زنجیره (Streak)
   done_dates?: string[]; // تاریخ‌هایی که این تسک تکرارشونده در آن‌ها انجام شده است
   deleted_dates?: string[]; // تاریخ‌هایی که این تسک تکرارشونده در آن‌ها حذف/لغو شده است
   migrated_from_id?: string; // زنجیره‌ی تاریخچه‌ی migrate
@@ -43,6 +57,7 @@ export interface Task {
   source_note_id?: string | null;
   subtasks?: Subtask[]; // زیرکارهای داخل همان تسک
   linked_note_ids?: string[]; // یادداشت‌های مرتبط با این تسک
+  history?: TaskHistoryEntry[]; // تاریخچه تغییرات کار
   /** Column of the owning project's board, when it has one. */
   board_column_id?: string;
   image_url?: string;
@@ -59,6 +74,7 @@ export interface EventItem {
   title: string;
   start_at: string; // زمان شروع مثلا 12:00 یا تاریخ-زمان
   end_at?: string;
+  color?: string; // رنگ اختصاصی رویداد
   recurrence_rule?: string; // مثلا «هر روز» یا «هر هفته»
   location?: string;
   notes?: string;
@@ -91,6 +107,8 @@ export interface Note {
   linked_event_ids?: string[];
   tag_ids: string[];
   pinned?: boolean;
+  archived?: boolean;
+  archived_at?: string;
   created_at: string;
   updated_at: string;
 }
@@ -203,6 +221,8 @@ export interface TaskFilter {
   search_query?: string;
   tag_id?: string;
   box_id?: string | null;
+  includeArchived?: boolean;
+  onlyArchived?: boolean;
 }
 
 export interface FocusSession {
@@ -235,5 +255,39 @@ export interface DocumentVersion {
   actor_name: string | null;
   cause: DocumentVersionCause;
   created_at: string;
+}
+
+export type CustomViewLayout = "cards" | "list" | "table" | "board";
+export type CustomViewGroupBy = "none" | "due" | "status" | "priority" | "box" | "tag";
+export type CustomViewSortField = "due" | "priority" | "updated" | "created" | "title";
+
+export interface CustomView {
+  id: string;
+  title: string;
+  icon?: string;
+  scope: "global" | "box" | "tag";
+  scope_id?: string | null;
+  layout: CustomViewLayout;
+  groupBy: CustomViewGroupBy;
+  sortBy: { field: CustomViewSortField; dir: "asc" | "desc" }[];
+  filters: {
+    types?: Array<"task" | "note" | "event">;
+    statuses?: ItemStatus[];
+    due?: "all" | "overdue" | "today" | "tomorrow" | "this_week" | "upcoming" | "no_date";
+    priorities?: Array<1 | 2 | 3>;
+    tagIds?: string[];
+    boxIds?: string[];
+    hideCompleted?: boolean;
+  };
+  visibleFields?: string[];
+  pinned_to_sidebar?: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface StoredCollectionRecord {
+  id: string;
+  payload: string; // serialized Collection schema & rows
+  updated_at: string;
 }
 

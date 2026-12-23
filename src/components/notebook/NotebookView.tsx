@@ -167,9 +167,8 @@ export const NotebookView: React.FC = () => {
     setCurrentFolderId,
     boxNotesCountMap,
     editingNote,
-    setEditingNote,
     noteEditModalOpen,
-    setNoteEditModalOpen,
+    openNote,
     openNoteInPeek,
     openNoteInPage,
     createBoxOpen,
@@ -646,8 +645,7 @@ export const NotebookView: React.FC = () => {
         : {}),
     });
     await loadData();
-    setEditingNote(created);
-    setNoteEditModalOpen(true);
+    openNote(created, 'page');
   };
 
   const refreshTemplates = async () => {
@@ -1049,7 +1047,7 @@ export const NotebookView: React.FC = () => {
         {/* Inside a box the box itself owns the title and its actions, so the
             page keeps only the breadcrumb and its own toolbars stay for the
             notes gallery and the boxes root. */}
-      {currentBox && (
+      {currentBox && !headerSlot && (
         <div className="w-full shrink-0 px-5 pt-6 sm:px-6">{explorerBreadcrumb}</div>
       )}
 

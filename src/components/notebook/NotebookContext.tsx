@@ -1,13 +1,17 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import type { Note, Tag, Box } from '@/types/models';
-import type { NotionViewMode } from './NoteEditModal';
 import { noteRepo, tagRepo, boxRepo } from '@/repositories';
 import { DATA_CHANGED_EVENT } from '@/lib/ai/refresh';
 import { toast } from '@/lib/toast';
 import { navigate, parseHash, useRoute } from '@/lib/router';
 import { loadNoteTemplates, pickTemplateFor, type NoteTemplate } from '@/lib/noteTemplates';
 
-export type NoteDisplayMode = 'peek' | 'page';
+export type NoteDisplayMode = 'peek' | 'page' | 'zen';
+
+const DESKTOP_NOTE_MEDIA = '(min-width: 1024px)';
+const isDesktopViewport = () =>
+  typeof window !== 'undefined' && Boolean(window.matchMedia?.(DESKTOP_NOTE_MEDIA).matches);
+const defaultNoteMode = (): 'peek' | 'page' => (isDesktopViewport() ? 'peek' : 'page');
 
 interface NotebookContextType {
   notes: Note[];
@@ -20,11 +24,11 @@ interface NotebookContextType {
   setEditingNote: (note: Note | null) => void;
   noteEditModalOpen: boolean;
   setNoteEditModalOpen: (open: boolean) => void;
-  noteViewModeOverride: NotionViewMode | null;
-  setNoteViewModeOverride: (mode: NotionViewMode | null) => void;
-  /** How the active note is displayed: side-peek panel (first click) or full workspace page (expanded). */
+  /** How the active note is displayed: side split-pane, full workspace page, or zen. */
   noteDisplayMode: NoteDisplayMode;
   setNoteDisplayMode: (mode: NoteDisplayMode) => void;
+  /** Opens a note synchronously; defaults to peek on desktop, page below 1024px. */
+  openNote: (note: Note, mode?: 'peek' | 'page') => void;
   openNoteInPeek: (note: Note) => void;
   openNoteInPage: (note: Note) => void;
   expandNoteToPage: () => void;
@@ -36,6 +40,10 @@ interface NotebookContextType {
   targetParentBoxId: string | null;
   setTargetParentBoxId: (id: string | null) => void;
   loadData: () => Promise<void>;
+  /** Patches one note in memory after a save, without re-reading every table. */
+  syncNoteInCache: (note: Note) => void;
+  /** Drops a deleted note from memory. */
+  removeNoteFromCache: (noteId: string) => void;
   /** Starts a new note (from its automatic template, if one is assigned) and opens it. */
   handleCreateNewNote: () => void;
   /** Creates a note in the current folder with the given starting body. */
@@ -64,32 +72,31 @@ export const NotebookProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const [editingNote, setEditingNote] = useState<Note | null>(null);
   const [noteEditModalOpen, setNoteEditModalOpen] = useState(false);
-  const [noteViewModeOverride, setNoteViewModeOverride] = useState<NotionViewMode | null>(null);
-  const [noteDisplayMode, setNoteDisplayMode] = useState<NoteDisplayMode>('peek');
+  const [noteDisplayMode, setNoteDisplayModeState] = useState<NoteDisplayMode>('peek');
 
-  const openNoteInPeek = useCallback((note: Note) => {
+  const openNote = useCallback((note: Note, mode?: 'peek' | 'page') => {
     setEditingNote(note);
-    setNoteViewModeOverride('side-peek');
-    setNoteDisplayMode('peek');
+    setNoteDisplayModeState(mode ?? defaultNoteMode());
     setNoteEditModalOpen(true);
   }, []);
 
-  const openNoteInPage = useCallback((note: Note) => {
-    setEditingNote(note);
-    setNoteViewModeOverride('fullscreen');
-    setNoteDisplayMode('page');
-    setNoteEditModalOpen(true);
+  const openNoteInPeek = useCallback((note: Note) => openNote(note, 'peek'), [openNote]);
+  const openNoteInPage = useCallback((note: Note) => openNote(note, 'page'), [openNote]);
+
+  const setNoteDisplayMode = useCallback((mode: NoteDisplayMode) => {
+    // Below desktop width there is no room for a side pane: peek becomes page.
+    if (mode === 'peek' && !isDesktopViewport()) {
+      setNoteDisplayModeState('page');
+      return;
+    }
+    setNoteDisplayModeState(mode);
   }, []);
 
-  const expandNoteToPage = useCallback(() => {
-    setNoteViewModeOverride('fullscreen');
-    setNoteDisplayMode('page');
-  }, []);
+  const expandNoteToPage = useCallback(() => setNoteDisplayModeState('page'), []);
 
   const closeNote = useCallback(() => {
     setNoteEditModalOpen(false);
     setEditingNote(null);
-    setNoteViewModeOverride(null);
   }, []);
 
   const [createBoxOpen, setCreateBoxOpen] = useState(false);
@@ -162,6 +169,19 @@ export const NotebookProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     loadData();
   }, [loadData]);
 
+  const syncNoteInCache = useCallback((note: Note) => {
+    setNotes((prev) => {
+      const exists = prev.some((item) => item.id === note.id);
+      return exists ? prev.map((item) => (item.id === note.id ? note : item)) : [note, ...prev];
+    });
+    setEditingNote((prev) => (prev && prev.id === note.id ? note : prev));
+  }, []);
+
+  const removeNoteFromCache = useCallback((noteId: string) => {
+    setNotes((prev) => prev.filter((item) => item.id !== noteId));
+    setEditingNote((prev) => (prev && prev.id === noteId ? null : prev));
+  }, []);
+
   // A write from the assistant or an MCP client happens behind the notebook's
   // back, so it re-reads its lists when one is announced.
   useEffect(() => {
@@ -192,15 +212,6 @@ export const NotebookProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setFolderIdState((previous) => (previous === route.folderId ? previous : route.folderId));
   }, [route.tab, route.folderId, route.noteId]);
 
-  // Sync editingNote display mode when legacy callers use setNoteViewModeOverride directly.
-  useEffect(() => {
-    if (noteViewModeOverride === 'fullscreen') {
-      setNoteDisplayMode('page');
-    } else if (noteViewModeOverride === 'side-peek') {
-      setNoteDisplayMode('peek');
-    }
-  }, [noteViewModeOverride]);
-
   // Keep the open editingNote fresh when notes reload (e.g. cover/background/tags changed).
   useEffect(() => {
     if (!editingNote?.id) return;
@@ -212,7 +223,7 @@ export const NotebookProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   // An opened note in full page mode → address. Peek mode leaves the gallery URL intact.
   useEffect(() => {
-    if (!noteEditModalOpen || !editingNote || noteDisplayMode !== 'page') return;
+    if (!noteEditModalOpen || !editingNote || noteDisplayMode === 'peek') return;
     const current = parseHash(window.location.hash);
     if (current.noteId === editingNote.id) {
       pendingOpenRef.current = null;
@@ -245,10 +256,9 @@ export const NotebookProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     if (!route.noteId) {
       coldLinkRef.current = null;
-      if (noteEditModalOpen && noteDisplayMode === 'page') {
+      if (noteEditModalOpen && noteDisplayMode !== 'peek') {
         setNoteEditModalOpen(false);
         setEditingNote(null);
-        setNoteViewModeOverride(null);
       }
       return;
     }
@@ -277,8 +287,7 @@ export const NotebookProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
     coldLinkRef.current = null;
     setEditingNote(found);
-    setNoteDisplayMode('page');
-    setNoteViewModeOverride('fullscreen');
+    setNoteDisplayModeState('page');
     setNoteEditModalOpen(true);
   }, [route.noteId, notes, editingNote?.id, noteEditModalOpen, noteDisplayMode]);
 
@@ -334,15 +343,17 @@ export const NotebookProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           ...(appearance?.color ? { color: appearance.color } : {}),
         });
         await loadData();
-        setEditingNote(created);
-        setNoteViewModeOverride('fullscreen');
-        setNoteEditModalOpen(true);
+        // From the Notebook gallery a new note opens as a page; from Today,
+        // Tasks, Calendar or a Box it opens in the side pane to keep context.
+        const fromGallery =
+          route.tab === 'notebook' && (!currentFolderId || currentFolderId === 'all_notes');
+        openNote(created, fromGallery ? 'page' : 'peek');
       } catch (err) {
         console.error('Failed to create new note:', err);
         toast.error('خطا در ایجاد یادداشت جدید');
       }
     },
-    [currentFolderId, loadData]
+    [currentFolderId, loadData, openNote, route.tab]
   );
 
   /**
@@ -416,10 +427,9 @@ export const NotebookProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       setEditingNote,
       noteEditModalOpen,
       setNoteEditModalOpen,
-      noteViewModeOverride,
-      setNoteViewModeOverride,
       noteDisplayMode,
       setNoteDisplayMode,
+      openNote,
       openNoteInPeek,
       openNoteInPage,
       expandNoteToPage,
@@ -431,6 +441,8 @@ export const NotebookProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       targetParentBoxId,
       setTargetParentBoxId,
       loadData,
+      syncNoteInCache,
+      removeNoteFromCache,
       handleCreateNewNote,
       createNoteWithBody,
       editingTemplate,
@@ -449,8 +461,9 @@ export const NotebookProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       boxNotesCountMap,
       editingNote,
       noteEditModalOpen,
-      noteViewModeOverride,
       noteDisplayMode,
+      setNoteDisplayMode,
+      openNote,
       openNoteInPeek,
       openNoteInPage,
       expandNoteToPage,
@@ -459,6 +472,8 @@ export const NotebookProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       boxToEdit,
       targetParentBoxId,
       loadData,
+      syncNoteInCache,
+      removeNoteFromCache,
       handleCreateNewNote,
       createNoteWithBody,
       editingTemplate,

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { getOverlayPortalTarget } from '@/lib/overlay';
+import { getOverlayPortalTarget } from '@/lib/overlayLayer';
 import { RiDeleteBinLine, RiCloseLine } from '@remixicon/react';
 
 interface DeleteConfirmSheetProps {

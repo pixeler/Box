@@ -1,16 +1,23 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Task } from '@/types/models';
-import type { ActiveTab } from '@/components/navigation/BottomDock';
+import type { ActiveTab } from '@/lib/router';
 import type { SettingsSection } from '@/components/profile/settingsTypes';
 import { useMediaQuery } from '@/lib/device';
 import { cn } from '@/lib/utils';
+import { taskRepo } from '@/repositories';
+import { DATA_CHANGED_EVENT } from '@/lib/ai/refresh';
+import { syncManager } from '@/lib/sync';
 import { Sidebar } from './Sidebar';
 import { TopUtilityBar, type UtilityPanelTab } from './TopUtilityBar';
 import { UtilitySidePanel } from './UtilitySidePanel';
+import { SideWorkspacePanel } from './SideWorkspacePanel';
+import { SidePanelOverviewCard } from './SidePanelOverviewCard';
+import { useSidePanel } from './SidePanelContext';
 import { MobileTopBar } from './MobileTopBar';
 import { MobileTabBar } from './MobileTabBar';
 import { useNotebook } from '@/components/notebook/NotebookContext';
 import { NoteEditModal } from '@/components/notebook/LazyNoteEditModal';
+import { TaskEditModal } from '@/components/task/LazyTaskEditModal';
 import {
   Dialog,
   DialogContent,
@@ -43,8 +50,6 @@ interface AppShellProps {
 
 const SIDEBAR_COLLAPSED_KEY = 'second_brain_sidebar_collapsed';
 const SIDEBAR_WIDTH_KEY = 'second_brain_sidebar_width';
-const UTILITY_OPEN_KEY = 'box:utility-panel-open';
-const UTILITY_TAB_KEY = 'box:utility-panel-tab';
 const SIDEBAR_MIN = 220;
 const SIDEBAR_MAX = 380;
 const SIDEBAR_DEFAULT = 264;
@@ -52,25 +57,15 @@ const SIDEBAR_DEFAULT = 264;
 const clampWidth = (value: number) =>
   Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, Math.round(value)));
 
-const readUtilityTab = (): UtilityPanelTab => {
-  try {
-    const saved = localStorage.getItem(UTILITY_TAB_KEY);
-    if (saved === 'inbox' || saved === 'calendar') {
-      return saved;
-    }
-  } catch {
-    /* Storage disabled */
-  }
-  return 'inbox';
-};
-
 /**
  * The product frame:
  * - Fixed top utility bar (tablet & desktop) with sidebar toggle, history,
- *   centered search bar, quick-create menu, and secondary panel switches.
+ *   breadcrumb slot, Overview launcher toggle, and Side Workspace toggle.
  * - Collapsible, resizable right sidebar (primary navigation).
- * - Detached rounded main workspace surface.
- * - Smoothly collapsible left utility panel (همه کارها / تقویم / دستیار هوش مصنوعی).
+ * - Detached rounded main workspace surface (hosting floating Overview card
+ *   when the side panel is closed).
+ * - Antigravity-inspired unified, resizable, tabbed left SideWorkspacePanel
+ *   (همه کارها / تقویم کوچک / یادداشت‌های باز / کارهای باز).
  */
 export const AppShell: React.FC<AppShellProps> = ({
   activeTab,
@@ -94,8 +89,10 @@ export const AppShell: React.FC<AppShellProps> = ({
   dataVersion = 0,
   children,
 }) => {
-  const isDesktop = useMediaQuery('(min-width: 1024px)');
+  const isDesktop = useMediaQuery('(min-width: 768px)');
   const isTablet = useMediaQuery('(min-width: 768px)');
+  const sidePanel = useSidePanel();
+
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     return localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === 'true';
@@ -105,28 +102,60 @@ export const AppShell: React.FC<AppShellProps> = ({
     const saved = Number(localStorage.getItem(SIDEBAR_WIDTH_KEY));
     return Number.isFinite(saved) && saved > 0 ? clampWidth(saved) : SIDEBAR_DEFAULT;
   });
-  const [utilityOpen, setUtilityOpen] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    const saved = localStorage.getItem(UTILITY_OPEN_KEY);
-    return saved === null ? true : saved === 'true';
-  });
-  const [utilityTab, setUtilityTab] = useState<UtilityPanelTab>(readUtilityTab);
+  const [tabletUtilityOpen, setTabletUtilityOpen] = useState<boolean>(false);
+  const [tabletUtilityTab, setTabletUtilityTab] = useState<UtilityPanelTab>('inbox');
   const [isResizing, setIsResizing] = useState(false);
+  const [isResizingSidePanel, setIsResizingSidePanel] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [openTasksCount, setOpenTasksCount] = useState<number>(0);
   const resizeRef = useRef<{ startX: number; startWidth: number } | null>(null);
 
   const {
     editingNote,
     noteEditModalOpen,
     noteDisplayMode,
-    expandNoteToPage,
+    setNoteDisplayMode,
     closeNote,
     loadData: reloadNotebook,
+    syncNoteInCache,
     boxes,
+    notes,
     setCurrentFolderId,
   } = useNotebook();
 
-  const noteFolderTrail = React.useMemo(() => {
+  // Keep open tasks count fresh for the floating Overview card badge.
+  const refreshOverviewCounts = useCallback(async () => {
+    try {
+      const all = await taskRepo.list();
+      setOpenTasksCount(all.filter((t) => t.status !== 'done').length);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshOverviewCounts();
+  }, [dataVersion, refreshOverviewCounts]);
+
+  useEffect(() => {
+    const refresh = () => void refreshOverviewCounts();
+    window.addEventListener(DATA_CHANGED_EVENT, refresh);
+    window.addEventListener('task-updated', refresh);
+    const unsub = syncManager.onDataChange(refresh);
+    return () => {
+      window.removeEventListener(DATA_CHANGED_EVENT, refresh);
+      window.removeEventListener('task-updated', refresh);
+      unsub();
+    };
+  }, [refreshOverviewCounts]);
+
+  const recentNotes = useMemo(() => {
+    return [...notes]
+      .sort((a, b) => (b.updated_at || b.created_at || '').localeCompare(a.updated_at || a.created_at || ''))
+      .slice(0, 5);
+  }, [notes]);
+
+  const noteFolderTrail = useMemo(() => {
     const chain: { id: string; title: string }[] = [];
     const seen = new Set<string>();
     let cursorId: string | null | undefined = editingNote?.box_id ?? null;
@@ -140,27 +169,30 @@ export const AppShell: React.FC<AppShellProps> = ({
     return chain;
   }, [boxes, editingNote?.box_id]);
 
-  // Closing a full-page note keeps it mounted for one beat so it can slide out
-  // instead of vanishing; the page behind it is revealed by that motion.
-  const [pageNoteClosing, setPageNoteClosing] = useState(false);
-  const closePageNote = useCallback(() => {
-    const reduceMotion =
-      typeof window !== 'undefined' &&
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (reduceMotion) {
+  // Route desktop 'peek' note opens into the unified tabbed SideWorkspacePanel.
+  useEffect(() => {
+    if (!isDesktop || !noteEditModalOpen || !editingNote) return;
+    if (noteDisplayMode === 'peek') {
+      sidePanel.openNoteTab(editingNote);
       closeNote();
-      return;
+    } else {
+      // Full-page or Zen note owns <main>: collapse side panel cleanly.
+      sidePanel.closePanel();
     }
-    setPageNoteClosing(true);
-    window.setTimeout(() => {
-      setPageNoteClosing(false);
-      closeNote();
-    }, 170);
-  }, [closeNote]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isDesktop, noteEditModalOpen, editingNote?.id, noteDisplayMode]);
+
+  // The dedicated full-page tasks route owns full width.
+  useEffect(() => {
+    if (activeTab === 'tasks') sidePanel.closePanel();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab]);
+
+  const closePageNote = useCallback(() => closeNote(), [closeNote]);
 
   const isNoteOpen = Boolean(noteEditModalOpen && editingNote);
-  const isNotePeekDesktop = Boolean(isDesktop && isNoteOpen && noteDisplayMode === 'peek');
-  const isNotePageInline = Boolean(isNoteOpen && (!isDesktop || noteDisplayMode === 'page'));
+  const isNoteZen = Boolean(isNoteOpen && noteDisplayMode === 'zen');
+  const isNotePageInline = Boolean(isNoteOpen && (!isDesktop || noteDisplayMode !== 'peek'));
 
   const toggleCollapsed = useCallback(() => {
     setCollapsed((previous) => {
@@ -171,41 +203,6 @@ export const AppShell: React.FC<AppShellProps> = ({
       return next;
     });
   }, []);
-
-  const persistUtility = useCallback((nextOpen: boolean, nextTab: UtilityPanelTab) => {
-    setUtilityOpen(nextOpen);
-    setUtilityTab(nextTab);
-    try {
-      localStorage.setItem(UTILITY_OPEN_KEY, String(nextOpen));
-      localStorage.setItem(UTILITY_TAB_KEY, nextTab);
-    } catch {}
-  }, []);
-
-  const handleSelectUtilityTab = useCallback(
-    (tab: UtilityPanelTab) => {
-      // The peek column and the left panel cannot share the width: the note
-      // takes the whole page and the panel opens beside it.
-      if (isNotePeekDesktop) {
-        expandNoteToPage();
-        persistUtility(true, tab);
-        return;
-      }
-      if (utilityOpen && utilityTab === tab) {
-        persistUtility(false, tab);
-      } else {
-        persistUtility(true, tab);
-      }
-    },
-    [utilityOpen, utilityTab, persistUtility, isNotePeekDesktop, expandNoteToPage]
-  );
-
-  const handleToggleUtilityPanel = useCallback(() => {
-    persistUtility(!utilityOpen, utilityTab);
-  }, [utilityOpen, utilityTab, persistUtility]);
-
-  const handleCloseUtilityPanel = useCallback(() => {
-    persistUtility(false, utilityTab);
-  }, [utilityTab, persistUtility]);
 
   useEffect(() => {
     if (isDesktop) {
@@ -303,14 +300,24 @@ export const AppShell: React.FC<AppShellProps> = ({
 
   const resetWidth = () => setSidebarWidth(SIDEBAR_DEFAULT);
 
-  const sidebarWidthPx = isDesktop ? (collapsed ? 64 : sidebarWidth) : 64;
+  const sidebarWidthPx = isNoteZen ? 0 : isDesktop ? (collapsed ? 64 : sidebarWidth) : 64;
 
-  // Fullscreen notes sit beside the real sidebar instead of covering it.
   useEffect(() => {
     document.documentElement.style.setProperty('--app-sidebar-width', `${sidebarWidthPx}px`);
   }, [sidebarWidthPx]);
 
   const nav = { canGoBack, canGoForward, onBack, onForward };
+
+  const handleToggleTopSidePanel = useCallback(() => {
+    if (isDesktop) {
+      sidePanel.togglePanel();
+    } else {
+      setTabletUtilityOpen((prev) => !prev);
+    }
+  }, [isDesktop, sidePanel]);
+
+  const showFloatingOverview =
+    isDesktop && !sidePanel.isOpen && sidePanel.overviewVisible && !isNoteZen && !isNotePageInline;
 
   return (
     <div
@@ -318,7 +325,7 @@ export const AppShell: React.FC<AppShellProps> = ({
       className={cn(
         'flex h-dvh w-full flex-col overflow-hidden bg-background font-sans text-foreground',
         isTablet && 'bg-sidebar',
-        isResizing && 'cursor-col-resize select-none'
+        (isResizing || isResizingSidePanel) && 'cursor-col-resize select-none'
       )}
     >
       <a
@@ -328,7 +335,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         پرش به محتوا
       </a>
 
-      {isTablet && (
+      {isTablet && !isNoteZen && (
         <TopUtilityBar
           canGoBack={canGoBack}
           canGoForward={canGoForward}
@@ -336,17 +343,34 @@ export const AppShell: React.FC<AppShellProps> = ({
           onForward={onForward}
           onToggleSidebar={toggleCollapsed}
           sidebarCollapsed={collapsed}
-          onOpenAdd={onOpenAdd}
-          onOpenNote={onOpenNote}
-          utilityOpen={utilityOpen}
-          utilityTab={utilityTab}
-          onSelectUtilityTab={handleSelectUtilityTab}
-          onToggleUtilityPanel={handleToggleUtilityPanel}
+          sidePanelOpen={isDesktop ? sidePanel.isOpen : tabletUtilityOpen}
+          activeUtilityTab={
+            isDesktop
+              ? sidePanel.activeView?.kind === 'inbox' || sidePanel.activeView?.kind === 'calendar'
+                ? sidePanel.activeView.kind
+                : null
+              : tabletUtilityTab
+          }
+          overviewVisible={sidePanel.overviewVisible}
+          onSelectUtilityTab={(tab) => {
+            if (isDesktop) {
+              sidePanel.toggleUtilityTab(tab);
+            } else {
+              if (tabletUtilityOpen && tabletUtilityTab === tab) {
+                setTabletUtilityOpen(false);
+              } else {
+                setTabletUtilityTab(tab);
+                setTabletUtilityOpen(true);
+              }
+            }
+          }}
+          onToggleOverview={sidePanel.toggleOverview}
+          onToggleSidePanel={handleToggleTopSidePanel}
         />
       )}
 
       <div className="flex min-h-0 w-full flex-1 overflow-hidden">
-        {isTablet && (
+        {isTablet && !isNoteZen && (
           <div
             className={cn(
               'relative z-20 h-full shrink-0 overflow-visible',
@@ -404,13 +428,13 @@ export const AppShell: React.FC<AppShellProps> = ({
         <div
           className={cn(
             'app-shell-main-wrap relative z-0 flex min-h-0 min-w-0 flex-1 overflow-hidden',
-            isTablet && 'pb-2.5 pe-2.5 ps-0 pt-0'
+            isTablet && !isNoteZen && 'pb-2.5 pe-2.5 ps-0 pt-0'
           )}
         >
           <div
             className={cn(
-              'app-shell-main-surface flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background',
-              isTablet && 'rounded-[22px]'
+              'app-shell-main-surface relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background',
+              isTablet && !isNoteZen && 'rounded-[22px]'
             )}
           >
             {!isTablet && (
@@ -422,24 +446,30 @@ export const AppShell: React.FC<AppShellProps> = ({
 
             <main id="app-content" className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
               {isNotePageInline && editingNote ? (
-                <div
-                  key={editingNote.id}
-                  className={cn(
-                    'flex min-h-0 flex-1 flex-col',
-                    pageNoteClosing ? 'note-page-exit' : 'note-page-enter'
-                  )}
-                >
+                <div key={editingNote.id} className="note-page-enter flex min-h-0 flex-1 flex-col">
                   <NoteEditModal
                     note={editingNote}
                     isOpen={true}
                     inlineMode="page"
+                    isZen={isNoteZen}
+                    onChangeDisplayMode={(mode) => {
+                      if (mode === 'peek' && isDesktop) {
+                        sidePanel.openNoteTab(editingNote);
+                        closeNote();
+                        return;
+                      }
+                      setNoteDisplayMode(mode);
+                    }}
                     folderTrail={noteFolderTrail}
                     onOpenFolder={(folderId) => {
                       closePageNote();
                       setCurrentFolderId(folderId);
                     }}
                     onClose={closePageNote}
-                    onSaved={reloadNotebook}
+                    onSaved={(savedNote) => {
+                      if (savedNote) syncNoteInCache(savedNote);
+                      else void reloadNotebook();
+                    }}
                   />
                 </div>
               ) : (
@@ -450,46 +480,21 @@ export const AppShell: React.FC<AppShellProps> = ({
             {!isTablet && <MobileTabBar activeTab={activeTab} onTabChange={onTabChange} />}
           </div>
 
-          {isDesktop && (
-            <div
-              dir="rtl"
-              aria-hidden={!isNotePeekDesktop}
-              className="min-h-0 shrink-0 overflow-hidden transition-[width,margin,opacity] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none"
-              style={{
-                width: isNotePeekDesktop ? 440 : 0,
-                marginInlineStart: isNotePeekDesktop ? 8 : 0,
-                opacity: isNotePeekDesktop ? 1 : 0,
-                pointerEvents: isNotePeekDesktop ? 'auto' : 'none',
-              }}
-            >
-              <div
-                className="app-shell-main-surface flex h-full min-h-0 flex-col overflow-hidden rounded-[22px] bg-background"
-                style={{ width: 440 }}
-              >
-                {isNotePeekDesktop && editingNote && (
-                  <NoteEditModal
-                    key={editingNote.id}
-                    note={editingNote}
-                    isOpen={true}
-                    inlineMode="peek"
-                    onExpandToPage={expandNoteToPage}
-                    folderTrail={noteFolderTrail}
-                    onOpenFolder={(folderId) => {
-                      closeNote();
-                      setCurrentFolderId(folderId);
-                    }}
-                    onClose={closeNote}
-                    onSaved={reloadNotebook}
-                  />
-                )}
-              </div>
+          {/* Antigravity-style Overview launcher card in a clean quiet rail beside <main> (zero content overlap) */}
+          {showFloatingOverview && (
+            <div className="ms-2 flex w-[236px] shrink-0 flex-col pt-0.5">
+              <SidePanelOverviewCard
+                openTasksCount={openTasksCount}
+                recentNotes={recentNotes}
+                onOpenNote={(note) => sidePanel.openNoteTab(note)}
+                className="shadow-sm"
+              />
             </div>
           )}
 
-          {isDesktop && (
-            <UtilitySidePanel
-              open={utilityOpen && !isNotePeekDesktop}
-              tab={utilityTab}
+          {/* Unified Antigravity-style tabbed resizable SideWorkspacePanel (Desktop) */}
+          {isDesktop && !isNoteZen && (
+            <SideWorkspacePanel
               selectedDateKey={selectedDateKey}
               dataVersion={dataVersion}
               onSelectDate={onSelectDate}
@@ -498,24 +503,34 @@ export const AppShell: React.FC<AppShellProps> = ({
               onOpenAllTasks={onOpenAllTasks}
               onOpenFullCalendar={onOpenFullCalendar}
               onDataChanged={onDataChanged}
-              onClose={handleCloseUtilityPanel}
+              onResizingChange={setIsResizingSidePanel}
             />
           )}
         </div>
       </div>
 
+      {/* Expanded full-window Task modal triggered from the side panel's Fullscreen button */}
+      {sidePanel.expandedTask && (
+        <TaskEditModal
+          task={sidePanel.expandedTask}
+          isOpen={Boolean(sidePanel.expandedTask)}
+          onClose={sidePanel.clearExpandedTask}
+          onSaved={onDataChanged}
+        />
+      )}
+
       {/* Tablet slide-over utility panel when screen is between 768px and 1023px */}
       {isTablet && !isDesktop && (
-        <Dialog open={utilityOpen} onOpenChange={(next) => persistUtility(next, utilityTab)}>
+        <Dialog open={tabletUtilityOpen} onOpenChange={setTabletUtilityOpen}>
           <DialogContent className="left-0 right-auto top-10 flex h-[calc(100dvh-40px)] w-[min(360px,90vw)] max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-none rounded-tr-2xl border-e border-t border-border p-0 [&>button]:hidden">
             <DialogTitle className="sr-only">پنل کناری</DialogTitle>
             <DialogDescription className="sr-only">
-              همه کارها، تقویم کوچک و دستیار هوش مصنوعی
+              همه کارها و تقویم کوچک
             </DialogDescription>
             <div className="animate-drawer-in-left h-full min-h-0 w-full overflow-hidden bg-background">
               <UtilitySidePanel
                 open={true}
-                tab={utilityTab}
+                tab={tabletUtilityTab}
                 selectedDateKey={selectedDateKey}
                 dataVersion={dataVersion}
                 onSelectDate={(key) => {
@@ -524,15 +539,15 @@ export const AppShell: React.FC<AppShellProps> = ({
                 onOpenAdd={onOpenAdd}
                 onOpenAddForDate={onOpenAddForDate}
                 onOpenAllTasks={() => {
-                  handleCloseUtilityPanel();
+                  setTabletUtilityOpen(false);
                   onOpenAllTasks();
                 }}
                 onOpenFullCalendar={() => {
-                  handleCloseUtilityPanel();
+                  setTabletUtilityOpen(false);
                   onOpenFullCalendar();
                 }}
                 onDataChanged={onDataChanged}
-                onClose={handleCloseUtilityPanel}
+                onClose={() => setTabletUtilityOpen(false)}
               />
             </div>
           </DialogContent>

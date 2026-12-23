@@ -50,7 +50,7 @@ export const FocusMiniBar: React.FC<{ hidden?: boolean; onOpen: () => void }> = 
   const running = timerState === 'running';
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-[84px] z-[400] flex justify-center px-4 md:bottom-6">
+    <div className="pointer-events-none fixed inset-x-0 bottom-[84px] z-[var(--z-fab)] flex justify-center px-4 md:bottom-6">
       <div
         dir="rtl"
         className="pointer-events-auto flex items-center gap-1 rounded-full border border-white/40 bg-white/30 p-1 ps-2.5 shadow-[0_16px_44px_-14px_rgba(0,0,0,0.45)] ring-1 ring-black/[0.05] backdrop-blur-2xl dark:border-white/10 dark:bg-neutral-900/25 dark:ring-white/[0.07]"

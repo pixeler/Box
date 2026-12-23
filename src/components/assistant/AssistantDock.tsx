@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useAnyOverlayOpen } from '@/lib/overlayLayer';
 import * as Popover from '@radix-ui/react-popover';
 import {
   RiAddLine,
@@ -49,7 +50,7 @@ import { cn } from '@/lib/utils';
 
 const SUGGESTIONS = [
   'امروز چه کارهایی دارم؟',
-  'برای یک کمپین تبلیغاتی برنامه و تسک بساز',
+  'برای یک کمپین تبلیغاتی برنامه و کار بساز',
   'این هفته چه کاری عقب افتاده؟',
   'یک یادداشت برای اهداف این ماه بساز',
 ];
@@ -146,6 +147,7 @@ export const AssistantDock: React.FC<AssistantDockProps> = ({
   onClose,
   hidden = false,
 }) => {
+  const anyOverlayOpen = useAnyOverlayOpen();
   const [open, setOpen] = useState(embedded);
   const [view, setView] = useState<'chat' | 'settings'>('chat');
   const [config, setConfig] = useState<AiConfig>(() => loadAiConfig());
@@ -249,21 +251,6 @@ export const AssistantDock: React.FC<AssistantDockProps> = ({
     setActing(moodName);
     window.setTimeout(() => setActing(null), ms);
   }, []);
-
-  // Settings may be opened from elsewhere in the app (the note editor's "ask
-  // AI" action, for one).
-  useEffect(() => {
-    const openAssistant = (event: Event) => {
-      const detail = (event as CustomEvent<{ view?: 'chat' | 'settings' }>).detail;
-      setOpen(true);
-      setView(detail?.view === 'settings' ? 'settings' : 'chat');
-      setConfig(loadAiConfig());
-      lastTouchRef.current = Date.now();
-      act('wink', 700);
-    };
-    window.addEventListener('box:open-assistant', openAssistant);
-    return () => window.removeEventListener('box:open-assistant', openAssistant);
-  }, [act]);
 
   // Selected note text arrives here, so the person chooses what to do with it.
   useEffect(() => {
@@ -573,7 +560,7 @@ export const AssistantDock: React.FC<AssistantDockProps> = ({
                   side="bottom"
                   align="start"
                   sideOffset={8}
-                  className="z-[420] w-[290px] rounded-[10px] border border-border bg-popover p-1 text-popover-foreground shadow-2xl outline-none"
+                  className="z-[var(--z-popover)] w-[290px] rounded-[10px] border border-border bg-popover p-1 text-popover-foreground shadow-2xl outline-none"
                 >
                   <div className="flex items-center justify-between px-2 pb-1 pt-1.5">
                     <span className="text-[10.5px] font-medium text-subtle">گفتگوها</span>
@@ -924,14 +911,15 @@ export const AssistantDock: React.FC<AssistantDockProps> = ({
     return panelSection;
   }
 
-  if (hidden) {
+  // Hidden while any modal/sheet is open, so the FAB never sits over a dialog.
+  if (hidden || anyOverlayOpen) {
     return null;
   }
 
   return (
     <div
       dir="rtl"
-      className="pointer-events-none fixed bottom-0 right-0 z-[300] flex flex-col items-start gap-2.5 p-3 pb-7 max-sm:pb-[82px] md:pr-[calc(var(--app-sidebar-width,280px)+14px)] md:pb-7"
+      className="pointer-events-none fixed bottom-0 right-0 z-[var(--z-fab)] flex flex-col items-start gap-2.5 p-3 pb-7 max-sm:pb-[82px] md:pr-[calc(var(--app-sidebar-width,280px)+14px)] md:pb-7"
     >
       {showPanel && panelSection}
 

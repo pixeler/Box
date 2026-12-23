@@ -6,13 +6,13 @@ import { taskRepo } from '@/repositories';
 import { QuickTaskComposer } from './QuickTaskComposer';
 import { MobileScrollArea } from '@/components/layout/MobileScrollArea';
 import { extractDateOnly, getTodayJalaliKey, toPersianDigits } from '@/lib/jalali';
+import { setTaskDragData } from '@/lib/taskDrag';
 import { cn } from '@/lib/utils';
 import { ListFilter } from 'lucide-react';
 import {
   RiArrowDownSLine,
   RiCheckLine,
   RiFullscreenLine,
-  RiLayoutLeftLine,
 } from '@remixicon/react';
 import { Tooltip } from '@/components/ui/tooltip';
 import {
@@ -114,8 +114,8 @@ export const InboxPanel: React.FC<InboxPanelProps> = ({
   loading = false,
   className,
   onOpenAll,
-  onClose,
-  toggleTransition = false,
+  onClose: _onClose,
+  toggleTransition: _toggleTransition = false,
 }) => {
   const [filter, setFilter] = useState<InboxFilter>(() =>
     readStored('box:inbox-filter', ['all', 'overdue'], 'all')
@@ -206,66 +206,48 @@ export const InboxPanel: React.FC<InboxPanelProps> = ({
 
   const panel = (
     <>
-      <header className="flex shrink-0 items-center justify-between gap-2 px-4 pb-2 pt-5">
-        <div className="flex min-w-0 items-center gap-2">
-          <Tooltip content="بستن همه کارها" side="bottom">
+      <header className="flex h-12 shrink-0 items-center justify-between gap-2 px-4 pt-1">
+        <DropdownMenu open={filterOpen} onOpenChange={setFilterOpen}>
+          <DropdownMenuTrigger asChild>
             <button
               type="button"
-              onClick={onClose}
-              aria-label="بستن همه کارها"
-              aria-expanded={true}
-              className={cn(
-                'flex size-8 shrink-0 items-center justify-center rounded-full bg-secondary/70 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground',
-                toggleTransition && 'today-inbox-toggle'
-              )}
+              aria-label="تغییر نمای لیست کارها"
+              className="group flex min-w-0 items-center gap-1 rounded-lg px-1 py-0.5 text-right outline-none transition-colors hover:bg-secondary/60 cursor-pointer"
             >
-              <RiLayoutLeftLine className="size-4" />
+              <h2 className="truncate font-darvish text-[19px] font-semibold leading-7 text-foreground">
+                {activeFilter.label}
+              </h2>
+              <RiArrowDownSLine className="size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" />
             </button>
-          </Tooltip>
-          <h2 className="truncate font-darvish text-[22px] font-semibold leading-9 tracking-normal text-foreground">
-            همه کارها
-          </h2>
-        </div>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" sideOffset={6} className="w-[188px] p-1.5" style={{ zIndex: 700 }}>
+            <DropdownMenuLabel className="px-1.5 py-1 text-[10px] font-medium text-subtle">
+              نمایش
+            </DropdownMenuLabel>
+            {FILTERS.map((item) => (
+              <DropdownMenuItem key={item.id} onClick={() => changeFilter(item.id)}>
+                <span>{item.label}</span>
+                {filter === item.id && <RiCheckLine className="ms-auto size-3.5" />}
+              </DropdownMenuItem>
+            ))}
+            <DropdownMenuSeparator />
+            <DropdownMenuCheckboxItem
+              checked={showCompleted}
+              onCheckedChange={(checked) => toggleShowCompleted(Boolean(checked))}
+            >
+              نمایش تکمیل‌شده‌ها
+            </DropdownMenuCheckboxItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
 
         <div className="flex shrink-0 items-center gap-1">
-          <DropdownMenu open={filterOpen} onOpenChange={setFilterOpen}>
-            <DropdownMenuTrigger asChild>
-              <button
-                type="button"
-                aria-label="فیلتر کارها"
-                className="flex h-8 items-center gap-1 rounded-full bg-secondary/70 px-2.5 pe-2 text-[11.5px] font-medium text-foreground outline-none transition-colors hover:bg-secondary"
-              >
-                <span>{activeFilter.label}</span>
-                <RiArrowDownSLine className="size-3.5 shrink-0 text-muted-foreground" />
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" sideOffset={6} className="w-[188px] p-1.5" style={{ zIndex: 700 }}>
-              <DropdownMenuLabel className="px-1.5 py-1 text-[10px] font-medium text-subtle">
-                نمایش
-              </DropdownMenuLabel>
-              {FILTERS.map((item) => (
-                <DropdownMenuItem key={item.id} onClick={() => changeFilter(item.id)}>
-                  <span>{item.label}</span>
-                  {filter === item.id && <RiCheckLine className="ms-auto size-3.5" />}
-                </DropdownMenuItem>
-              ))}
-              <DropdownMenuSeparator />
-              <DropdownMenuCheckboxItem
-                checked={showCompleted}
-                onCheckedChange={(checked) => toggleShowCompleted(Boolean(checked))}
-              >
-                نمایش تکمیل‌شده‌ها
-              </DropdownMenuCheckboxItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-
           <DropdownMenu open={sortOpen} onOpenChange={setSortOpen}>
             <DropdownMenuTrigger asChild>
               <Tooltip content={`مرتب‌سازی · ${activeSort.label}`} side="bottom" disabled={sortOpen}>
                 <button
                   type="button"
                   aria-label={`مرتب‌سازی · ${activeSort.label}`}
-                  className="flex size-8 items-center justify-center rounded-full bg-secondary/70 text-muted-foreground outline-none transition-colors hover:bg-secondary hover:text-foreground"
+                  className="flex size-7 items-center justify-center rounded-lg text-muted-foreground outline-none transition-colors hover:bg-secondary hover:text-foreground cursor-pointer"
                 >
                   <ListFilter className="size-4" />
                 </button>
@@ -289,9 +271,9 @@ export const InboxPanel: React.FC<InboxPanelProps> = ({
               type="button"
               onClick={onOpenAll}
               aria-label="همه کارها تمام‌صفحه"
-              className="flex size-8 items-center justify-center rounded-full bg-secondary/70 text-muted-foreground outline-none transition-colors hover:bg-secondary hover:text-foreground"
+              className="flex size-7 items-center justify-center rounded-lg text-muted-foreground outline-none transition-colors hover:bg-secondary hover:text-foreground cursor-pointer"
             >
-              <RiFullscreenLine className="size-4" />
+              <RiFullscreenLine className="size-3.5" />
             </button>
           </Tooltip>
         </div>
@@ -362,9 +344,7 @@ export const InboxPanel: React.FC<InboxPanelProps> = ({
                       onStatusChanged={onStatusChanged}
                       draggable
                       onDragStart={(event) => {
-                        event.dataTransfer.effectAllowed = 'move';
-                        event.dataTransfer.setData('text/plain', `migrate:${task.id}`);
-                        event.dataTransfer.setData('application/x-task-id', task.id);
+                        setTaskDragData(event, task.id, { migrate: true });
                         setDraggingTaskId(task.id);
                       }}
                       onDragEnd={() => setDraggingTaskId(null)}

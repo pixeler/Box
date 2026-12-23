@@ -1,5 +1,5 @@
 import React from 'react';
-import type { ActiveTab } from '@/components/navigation/BottomDock';
+import type { ActiveTab } from '@/lib/router';
 import { cn } from '@/lib/utils';
 import {
   RiStickyNoteFill,
@@ -26,7 +26,7 @@ const ITEMS: { id: ActiveTab; label: string; icon: typeof RiTaskLine; activeIcon
     label: 'کارها',
     icon: RiTaskLine,
     activeIcon: RiTaskFill,
-    match: ['day', 'todo', 'calendar'],
+    match: ['day', 'tasks', 'calendar'],
   },
   {
     id: 'notebook',

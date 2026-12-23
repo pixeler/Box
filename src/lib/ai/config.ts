@@ -3,7 +3,14 @@
  * The app ships no key of its own, so this is always the user's own account.
  */
 
-export type AiProviderId = 'google' | 'openai' | 'openrouter' | 'custom';
+export type AiProviderId =
+  | 'openai'
+  | 'google'
+  | 'grok'
+  | 'claude'
+  | 'openrouter'
+  | 'custom'
+  | 'claude-custom';
 
 export interface AiProviderPreset {
   id: AiProviderId;
@@ -17,15 +24,6 @@ export interface AiProviderPreset {
 
 export const AI_PROVIDERS: AiProviderPreset[] = [
   {
-    id: 'google',
-    label: 'Google — Gemini',
-    baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
-    model: 'gemini-3.5-flash-lite',
-    hint: 'سطح رایگان دارد؛ حساب Google و سهمیهٔ روزانه کافی است.',
-    keyUrl: 'https://aistudio.google.com/app/apikey',
-    free: true,
-  },
-  {
     id: 'openai',
     label: 'OpenAI',
     baseUrl: 'https://api.openai.com/v1',
@@ -34,19 +32,51 @@ export const AI_PROVIDERS: AiProviderPreset[] = [
     keyUrl: 'https://platform.openai.com/api-keys',
   },
   {
+    id: 'google',
+    label: 'Gemini',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+    model: 'gemini-2.5-flash',
+    hint: 'سطح رایگان دارد؛ حساب Google و سهمیهٔ روزانه کافی است.',
+    keyUrl: 'https://aistudio.google.com/app/apikey',
+    free: true,
+  },
+  {
+    id: 'grok',
+    label: 'Grok',
+    baseUrl: 'https://api.x.ai/v1',
+    model: 'grok-3-mini',
+    hint: 'کلید از پنل xAI؛ سازگار با مدل‌های Grok.',
+    keyUrl: 'https://console.x.ai/',
+  },
+  {
+    id: 'claude',
+    label: 'Claude',
+    baseUrl: 'https://api.anthropic.com/v1',
+    model: 'claude-3-5-sonnet-latest',
+    hint: 'کلید از Anthropic Console؛ مستقیم با مدل‌های Claude کار می‌کند.',
+    keyUrl: 'https://console.anthropic.com/settings/keys',
+  },
+  {
     id: 'openrouter',
     label: 'OpenRouter',
     baseUrl: 'https://openrouter.ai/api/v1',
     model: 'google/gemini-2.5-flash',
-    hint: 'یک کلید برای چند مدل مختلف.',
+    hint: 'یک کلید واحد برای دسترسی به صدها مدل مختلف.',
     keyUrl: 'https://openrouter.ai/keys',
   },
   {
     id: 'custom',
-    label: 'سرویس سازگار با OpenAI',
+    label: 'API سازگار با OpenAI',
     baseUrl: '',
     model: '',
-    hint: 'هر سرویسی که مسیر /chat/completions دارد: Ollama، LM Studio، vLLM و…',
+    hint: 'هر سرویسی که مسیر /chat/completions دارد: Ollama، LM Studio، vLLM، پروکسی و…',
+  },
+  {
+    id: 'claude-custom',
+    label: 'API سازگار با Claude',
+    baseUrl: '',
+    model: '',
+    hint: 'هر سرویسی که ساختار Anthropic Messages API را پیاده‌سازی کرده باشد.',
   },
 ];
 

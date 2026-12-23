@@ -76,7 +76,7 @@ const TaskRefView: React.FC<{
         contentEditable={false}
         className="my-1 flex w-full items-center gap-2 rounded-lg border border-dashed border-border/70 px-3 py-2 text-[11.5px] text-muted-foreground"
       >
-        تسکی انتخاب نشده است
+        کاری انتخاب نشده است
       </div>
     );
   }
@@ -88,7 +88,7 @@ const TaskRefView: React.FC<{
         className="my-1 flex w-full items-center gap-2 rounded-lg border border-border/60 bg-secondary/30 px-3 py-2 text-[11.5px] text-muted-foreground"
       >
         <RiLoader4Line className="size-3.5 animate-spin" />
-        در حال بارگذاری تسک...
+        در حال بارگذاری کار...
       </div>
     );
   }
@@ -99,7 +99,7 @@ const TaskRefView: React.FC<{
         contentEditable={false}
         className="my-1 flex w-full items-center gap-2 rounded-lg border border-dashed border-border/70 px-3 py-2 text-[11.5px] text-muted-foreground"
       >
-        این تسک دیگر وجود ندارد
+        این کار دیگر وجود ندارد
       </div>
     );
   }
@@ -164,7 +164,7 @@ export const TaskRefBlock = createReactBlockSpec(
      *  would be written into the note body as text. */
     toExternalHTML: () => (
       <p dir="rtl" contentEditable={false}>
-        ☐ تسک
+        ☐ کار
       </p>
     ),
   }

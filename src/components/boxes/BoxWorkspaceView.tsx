@@ -24,6 +24,7 @@ import { NoteMediaPicker } from '@/components/notebook/NoteMediaPicker';
 import { resolveNoteMedia } from '@/components/notebook/noteTheme';
 import { getTagColor } from '@/components/tags/tagTheme';
 import { TaskSidePeek } from '@/components/tasks/TaskSidePeek';
+import { TaskItemRow } from '@/components/stream/TaskItemRow';
 import { toast } from '@/lib/toast';
 import {
   DropdownMenu,
@@ -41,7 +42,6 @@ import {
   RiAddLine,
   RiCalendarEventLine,
   RiCheckboxBlankCircleLine,
-  RiCheckboxCircleFill,
   RiDeleteBinLine,
   RiExternalLinkLine,
   RiFileTextLine,
@@ -236,26 +236,19 @@ export const BoxWorkspaceView: React.FC<BoxWorkspaceViewProps> = ({
     void persistViews(next, activeViewId === id ? next[0].id : activeViewId);
   };
 
-  const handleToggleTask = async (task: Task) => {
-    const nextStatus = task.status === 'done' ? 'open' : 'done';
-    setTasks((prev) => prev.map((t) => (t.id === task.id ? { ...t, status: nextStatus } : t)));
-    if (peekTask?.id === task.id) setPeekTask({ ...task, status: nextStatus });
-    await taskRepo.update(task.id, { status: nextStatus });
-    window.dispatchEvent(new CustomEvent('box:data-changed'));
-  };
-
-  /** Woday-style instant create: creates task in this Box and opens it immediately in Side-Peek. */
-  const handleCreateTaskInBox = async () => {
-    const created = await taskRepo.create({
+  /** Opens a draft task in Side-Peek; nothing is written until the first edit. */
+  const handleCreateTaskInBox = () => {
+    const draft: Task = {
+      id: '',
       entry_id: null,
       box_id: box.id,
-      title: 'کار بدون عنوان',
+      title: '',
       status: 'open',
       tag_ids: [],
-    });
-    setTasks((prev) => [created, ...prev]);
-    setPeekTask(created);
-    window.dispatchEvent(new CustomEvent('box:data-changed'));
+      created_at: '',
+      updated_at: '',
+    };
+    setPeekTask(draft);
   };
 
   const handleCreateEventInBox = async () => {
@@ -283,100 +276,24 @@ export const BoxWorkspaceView: React.FC<BoxWorkspaceViewProps> = ({
     itemTypes: ['note', 'task', 'link', 'event'],
   };
 
-  const renderTaskCard = (task: Task) => {
-    const done = task.status === 'done';
-    const isSelected = peekTask?.id === task.id;
-    const subTotal = task.subtasks?.length ?? 0;
-    const subDone = task.subtasks?.filter((s) => s.done).length ?? 0;
-
-    return (
-      <div
-        key={`task-${task.id}`}
-        onClick={() => setPeekTask(task)}
-        className={cn(
-          'task-item-card group flex flex-col gap-1.5 rounded-2xl px-3.5 py-2.5 text-right transition-colors cursor-pointer',
-          isSelected
-            ? 'bg-rose-500 text-white'
-            : 'bg-secondary/45 text-foreground hover:bg-secondary/75'
-        )}
-      >
-        <div className="flex items-start gap-2">
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              void handleToggleTask(task);
-            }}
-            className={cn(
-              'mt-0.5 shrink-0 cursor-pointer',
-              isSelected
-                ? 'text-white/90 hover:text-white'
-                : (task.priority ?? 0) >= 2
-                ? 'text-amber-500'
-                : 'text-muted-foreground hover:text-foreground'
-            )}
-            aria-label={done ? 'بازگردانی کار' : 'تکمیل کار'}
-          >
-            {done ? (
-              <RiCheckboxCircleFill className="size-4 text-emerald-500" />
-            ) : (
-              <RiCheckboxBlankCircleLine className="size-4" />
-            )}
-          </button>
-          <span
-            className={cn(
-              'min-w-0 flex-1 text-[13px] font-semibold leading-snug',
-              done && !isSelected && 'line-through text-muted-foreground'
-            )}
-          >
-            {task.title || 'کار بدون عنوان'}
-          </span>
-        </div>
-
-        {(task.due_date || task.due_time || subTotal > 0 || (task.tag_ids?.length ?? 0) > 0) && (
-          <div className="flex flex-wrap items-center gap-1.5 ps-6 text-[11px]">
-            {task.due_date && (
-              <span
-                className={cn(
-                  'tabular-nums',
-                  isSelected ? 'text-white/85' : 'text-rose-500/90'
-                )}
-              >
-                {toPersianDigits(task.due_date)}
-                {task.due_time ? ` · ${toPersianDigits(task.due_time)}` : ''}
-              </span>
-            )}
-            {subTotal > 0 && (
-              <span
-                className={cn(
-                  'rounded-md px-1.5 py-0.5 text-[10px] tabular-nums',
-                  isSelected ? 'bg-white/20 text-white' : 'bg-background/70 text-muted-foreground'
-                )}
-              >
-                {toPersianDigits(subDone)}/{toPersianDigits(subTotal)}
-              </span>
-            )}
-            {(task.tag_ids ?? []).slice(0, 2).map((tid) => {
-              const tag = tagsMap[tid];
-              if (!tag) return null;
-              const c = getTagColor(tag);
-              return (
-                <span
-                  key={tid}
-                  className={cn(
-                    'rounded-full px-2 py-0.5 text-[10px] font-medium',
-                    isSelected ? 'bg-white/20 text-white' : cn(c.tint, c.text)
-                  )}
-                >
-                  #{tag.name}
-                </span>
-              );
-            })}
-          </div>
-        )}
-      </div>
-    );
-  };
+  /* Every task card in the app is TaskItemRow: the box view never invents a second card. */
+  const renderTaskCard = (task: Task) => (
+    <TaskItemRow
+      key={`task-${task.id}`}
+      task={task}
+      tagsMap={tagsMap}
+      onStatusChanged={() => {
+        void loadItems();
+        if (peekTask?.id === task.id) {
+          void taskRepo.getById(task.id).then((fresh) => {
+            if (fresh) setPeekTask(fresh);
+          });
+        }
+      }}
+      onOpen={(picked) => setPeekTask(picked)}
+      className={peekTask?.id === task.id ? 'ring-2 ring-rose-400' : undefined}
+    />
+  );
 
   const renderUnifiedItem = (item: UnifiedBoxItem) => {
     if (item.kind === 'task') return renderTaskCard(item.data);
@@ -920,7 +837,11 @@ export const BoxWorkspaceView: React.FC<BoxWorkspaceViewProps> = ({
             onClose={() => setPeekTask(null)}
             onUpdated={(updated) => {
               setPeekTask(updated);
-              setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+              setTasks((prev) =>
+                prev.some((t) => t.id === updated.id)
+                  ? prev.map((t) => (t.id === updated.id ? updated : t))
+                  : [updated, ...prev]
+              );
             }}
             onDeleted={(deletedId) => {
               setPeekTask(null);

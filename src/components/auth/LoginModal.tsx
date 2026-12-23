@@ -16,6 +16,8 @@ import {
 interface LoginModalProps {
   isOpen: boolean;
   onClose: () => void;
+  /** Device data is bound to another account: offline use needs a wipe first. */
+  offlineLocked?: boolean;
 }
 
 const inputClass =
@@ -51,7 +53,7 @@ const GoogleMark = () => (
   </svg>
 );
 
-export const LoginModal: React.FC<LoginModalProps> = ({ isOpen, onClose }) => {
+export const LoginModal: React.FC<LoginModalProps> = ({ isOpen, onClose, offlineLocked = false }) => {
   const {
     user,
     signInWithPassword,
@@ -288,15 +290,17 @@ export const LoginModal: React.FC<LoginModalProps> = ({ isOpen, onClose }) => {
       className="fixed inset-0 z-20 overflow-y-auto bg-background font-sans text-foreground"
       dir="rtl"
     >
-      <button
-        type="button"
-        onClick={onClose}
-        className="fixed left-5 top-14 z-10 flex size-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
-        title="بازگشت به برنامه"
-        aria-label="بازگشت به برنامه"
-      >
-        <RiCloseLine className="size-4" />
-      </button>
+      {!offlineLocked && (
+        <button
+          type="button"
+          onClick={onClose}
+          className="fixed left-5 top-14 z-10 flex size-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+          title="بازگشت به برنامه"
+          aria-label="بازگشت به برنامه"
+        >
+          <RiCloseLine className="size-4" />
+        </button>
+      )}
 
       <div className="flex min-h-full items-center justify-center px-5 py-12">
         <div className="w-full max-w-[420px]">
@@ -613,14 +617,24 @@ export const LoginModal: React.FC<LoginModalProps> = ({ isOpen, onClose }) => {
                     <span>ورود بدون رمز با لینک ایمیل</span>
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={onClose}
-                    className="flex h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-border/70 text-[12.5px] font-medium text-foreground transition-colors hover:bg-secondary"
-                  >
-                    ادامه بدون حساب
-                    <span className="text-[10.5px] font-normal text-subtle">استفادهٔ آفلاین</span>
-                  </button>
+                  {offlineLocked ? (
+                    <div className="flex w-full items-start gap-2 rounded-xl border border-border/60 bg-secondary/30 p-3 text-right text-[11px] leading-6 text-muted-foreground">
+                      <RiInformationLine className="mt-0.5 size-4 shrink-0" />
+                      <span>
+                        داده‌های این دستگاه مال یک حساب دیگر است. برای استفادهٔ آفلاین باید اول
+                        از صفحهٔ قبل داده‌های این دستگاه را پاک کنی.
+                      </span>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={onClose}
+                      className="flex h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-border/70 text-[12.5px] font-medium text-foreground transition-colors hover:bg-secondary"
+                    >
+                      ادامه بدون حساب
+                      <span className="text-[10.5px] font-normal text-subtle">استفادهٔ آفلاین</span>
+                    </button>
+                  )}
                 </div>
               )}
             </>
