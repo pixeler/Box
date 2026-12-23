@@ -199,6 +199,9 @@
       "executableName": "box",
       "synopsis": "Persian-first offline notes, tasks and focus",
       "maintainer": "Mahdi Khodadadi <me@pixeler.ir>"
+    },
+    "appImage": {
+      "artifactName": "Box-${version}-amd64.AppImage"
     }
   }
 }

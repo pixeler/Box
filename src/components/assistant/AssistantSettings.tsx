@@ -12,6 +12,7 @@ import {
 import { desktop, type McpStatus } from '@/lib/desktop';
 import {
   AI_PROVIDERS,
+  defaultAiConfig,
   isAiConfigured,
   loadAiConfig,
   providerPreset,
@@ -69,12 +70,13 @@ export const AssistantSettings: React.FC<AssistantSettingsProps> = ({ onSaved, s
   }, []);
 
   const chooseProvider = (id: AiProviderId) => {
-    const next = providerPreset(id);
+    const next = defaultAiConfig(id);
     setConfig((previous) => ({
       ...previous,
       provider: id,
       baseUrl: next.baseUrl,
       model: next.model,
+      reasoningEffort: next.reasoningEffort,
     }));
     setTestNote(null);
   };
@@ -296,9 +298,9 @@ export const AssistantSettings: React.FC<AssistantSettingsProps> = ({ onSaved, s
           )}
         </div>
 
-        {/opencode\.ai/i.test(config.baseUrl) && (
-          <div className="space-y-1.5">
-            <span className={labelClass}>سطح تفکر</span>
+        <div className="space-y-1.5">
+          <span className={labelClass}>سطح تفکر</span>
+          {/opencode\.ai/i.test(config.baseUrl) ? (
             <div className="grid grid-cols-3 gap-1.5">
               {(
                 [
@@ -326,8 +328,40 @@ export const AssistantSettings: React.FC<AssistantSettingsProps> = ({ onSaved, s
                 );
               })}
             </div>
-          </div>
-        )}
+          ) : (
+            <div className="grid grid-cols-4 gap-1.5">
+              {(
+                [
+                  [undefined, 'پیش‌فرض'],
+                  ['low', 'کم'],
+                  ['medium', 'متوسط'],
+                  ['high', 'زیاد'],
+                ] as const
+              ).map(([value, label]) => {
+                const active = config.reasoningEffort === value;
+                return (
+                  <button
+                    key={label}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => update('reasoningEffort', value)}
+                    className={cn(
+                      'flex h-8 items-center justify-center rounded-[7px] border px-2 text-[11.5px] font-medium transition-colors',
+                      active
+                        ? 'border-border bg-secondary text-foreground'
+                        : 'border-border/50 bg-background/35 text-muted-foreground hover:bg-secondary/50 hover:text-foreground'
+                    )}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          <p className="text-[10.5px] leading-relaxed text-subtle">
+            برای مدل‌های استدلالی (مثل o3، Gemini، Claude و OpenCode)؛ برای مدل‌های عادی روی «پیش‌فرض» بگذار.
+          </p>
+        </div>
 
         <div className="flex flex-wrap items-center gap-1.5 pt-1">
           <button
@@ -348,13 +382,7 @@ export const AssistantSettings: React.FC<AssistantSettingsProps> = ({ onSaved, s
           <button
             type="button"
             onClick={() => {
-              const next = providerPreset(config.provider);
-              setConfig({
-                provider: config.provider,
-                apiKey: '',
-                model: next.model,
-                baseUrl: next.baseUrl,
-              });
+              setConfig(defaultAiConfig(config.provider));
               setTestNote(null);
             }}
             className="ms-auto h-8 rounded-[7px] px-2 text-[11px] font-medium text-subtle transition-colors hover:bg-secondary/50 hover:text-foreground"

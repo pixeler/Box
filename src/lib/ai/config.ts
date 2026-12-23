@@ -3,9 +3,16 @@
  * The app ships no key of its own, so this is always the user's own account.
  */
 
-export type AiProviderId = 'google' | 'openai' | 'openrouter' | 'opencode' | 'opencode-go' | 'custom';
+export type AiProviderId =
+  | 'google'
+  | 'openai'
+  | 'anthropic'
+  | 'openrouter'
+  | 'opencode'
+  | 'opencode-go'
+  | 'custom';
 
-export type AiReasoningEffort = 'low' | 'high' | 'max';
+export type AiReasoningEffort = 'low' | 'medium' | 'high' | 'max';
 
 export interface AiProviderPreset {
   id: AiProviderId;
@@ -36,6 +43,14 @@ export const AI_PROVIDERS: AiProviderPreset[] = [
     model: 'gpt-4o-mini',
     hint: 'کلید از پنل OpenAI؛ مصرف از اعتبار حساب خودت کم می‌شود.',
     keyUrl: 'https://platform.openai.com/api-keys',
+  },
+  {
+    id: 'anthropic',
+    label: 'Anthropic — Claude',
+    baseUrl: 'https://api.anthropic.com/v1',
+    model: 'claude-sonnet-4-5',
+    hint: 'کلید از کنسول Anthropic؛ از مسیر سازگار با OpenAI استفاده می‌کند.',
+    keyUrl: 'https://console.anthropic.com/settings/keys',
   },
   {
     id: 'openrouter',
@@ -77,7 +92,7 @@ export interface AiConfig {
   apiKey: string;
   model: string;
   baseUrl: string;
-  /** OpenCode's thinking budget; other services ignore it. */
+  /** Thinking budget for reasoning-capable models; omitted when unset. */
   reasoningEffort?: AiReasoningEffort;
 }
 
@@ -117,6 +132,7 @@ export const loadAiConfig = (): AiConfig => {
     // thinking budget; picking another level in settings overrides it.
     const reasoningEffort: AiReasoningEffort | undefined =
       parsed.reasoningEffort === 'low' ||
+      parsed.reasoningEffort === 'medium' ||
       parsed.reasoningEffort === 'high' ||
       parsed.reasoningEffort === 'max'
         ? parsed.reasoningEffort

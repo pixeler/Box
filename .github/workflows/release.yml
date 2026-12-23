@@ -52,6 +52,40 @@ jobs:
           # Unsigned builds: do not look for a signing identity on the runner.
           CSC_IDENTITY_AUTO_DISCOVERY: false
 
+      - name: Add AppImage update metadata and zsync
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y zsync
+
+          curl -fsSL -o appimagetool.AppImage \
+            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x appimagetool.AppImage
+
+          APPIMAGE=$(ls release/Box-*-amd64.AppImage | head -n 1)
+          VERSION=$(node -p "require('./package.json').version")
+
+          rm -rf squashfs-root
+          "./$APPIMAGE" --appimage-extract > /dev/null
+
+          DESKTOP_FILE=$(ls squashfs-root/*.desktop | head -n 1)
+          sed -i '/^X-AppImage-Homepage=/d;/^X-AppImage-Name=/d;/^X-AppImage-Arch=/d;/^X-AppImage-UpdateURL=/d' "$DESKTOP_FILE"
+          {
+            echo "X-AppImage-Homepage=https://github.com/pixeler/Box"
+            echo "X-AppImage-Name=Box"
+            echo "X-AppImage-Arch=x86_64"
+            echo "X-AppImage-UpdateURL=https://github.com/pixeler/Box"
+          } >> "$DESKTOP_FILE"
+
+          ARCH=x86_64 VERSION="$VERSION" ./appimagetool.AppImage --appimage-extract-and-run \
+            -u "gh-releases-zsync|pixeler|Box|latest|Box-*-amd64.AppImage.zsync" \
+            squashfs-root "$APPIMAGE"
+
+          APPIMAGE_BASENAME=$(basename "$APPIMAGE")
+          (cd release && zsyncmake -u "$APPIMAGE_BASENAME" "$APPIMAGE_BASENAME" -o "${APPIMAGE_BASENAME}.zsync")
+
+          rm -rf squashfs-root appimagetool.AppImage
+
       - name: Upload packaged artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -62,6 +96,7 @@ jobs:
             release/*.zip
             release/*.deb
             release/*.AppImage
+            release/*.AppImage.zsync
           if-no-files-found: error
 
   android:
@@ -175,4 +210,5 @@ jobs:
             artifacts/*.zip
             artifacts/*.deb
             artifacts/*.AppImage
+            artifacts/*.AppImage.zsync
             artifacts/*.apk

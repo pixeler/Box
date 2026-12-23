@@ -8,12 +8,17 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 ## [Unreleased]
 
 ### Added
+- **Anthropic — Claude** preset in the assistant's provider list, and a general
+  **thinking-level (`reasoning_effort`)** control in Assistant Settings for
+  reasoning-capable models across providers (defaulting to unset so standard
+  models are unaffected, and `max` for OpenCode).
 - **OpenCode** and **OpenCode Go** in the assistant's provider list. The base
   URL is fixed, the model defaults to `deepseek-v4.1-flash`, and only the API
   key is needed. OpenCode Go requests carry its required session header and
-  read the model list from `/inference/go/v1/models`. A new thinking-level
-  control (low/high/max) covers the models that expose `reasoning_effort`, with
-  OpenCode defaulting to max.
+  read the model list from `/inference/go/v1/models`.
+- **Linux AppImage updates**: pinned `Box-${version}-amd64.AppImage`, embedded
+  `appimagetool` update metadata (`gh-releases-zsync`), and generated/published
+  `.AppImage.zsync` in the release workflow.
 
 ### Changed
 - **Font settings**: the app font is now Dana or Estedad, and the real Estedad

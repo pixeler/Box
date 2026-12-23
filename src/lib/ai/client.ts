@@ -122,10 +122,9 @@ async function post(
   signal?: AbortSignal
 ): Promise<CompletionPayload> {
   const target = endpoint(config);
-  const requestBody =
-    config.reasoningEffort && isOpenCode(target)
-      ? { ...body, reasoning_effort: config.reasoningEffort }
-      : body;
+  const effort =
+    config.reasoningEffort === 'max' && !isOpenCode(target) ? 'high' : config.reasoningEffort;
+  const requestBody = effort ? { ...body, reasoning_effort: effort } : body;
   let response: Response;
   try {
     response = await fetch(target, {
