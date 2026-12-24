@@ -67,6 +67,8 @@ jobs:
 
           rm -rf squashfs-root
           "./$APPIMAGE" --appimage-extract > /dev/null
+          chmod -R a+rX squashfs-root
+          chmod a+rx squashfs-root/AppRun
 
           DESKTOP_FILE=$(ls squashfs-root/*.desktop | head -n 1)
           sed -i '/^X-AppImage-Homepage=/d;/^X-AppImage-Name=/d;/^X-AppImage-Arch=/d;/^X-AppImage-UpdateURL=/d' "$DESKTOP_FILE"
@@ -137,40 +139,57 @@ jobs:
       - name: Point Gradle at the runner SDK
         run: echo "sdk.dir=$ANDROID_SDK_ROOT" > android/local.properties
 
-      # This runner image refuses services.gradle.org, which is where the
-      # wrapper fetches its distribution, so use the GitHub mirror of the very
-      # same zip instead of a different Gradle version.
-      - name: Point the Gradle wrapper at the GitHub mirror
+      - name: Configure Gradle wrapper and download distribution
         run: |
           PROPERTIES=android/gradle/wrapper/gradle-wrapper.properties
           VERSION=$(sed -n 's/.*gradle-\(.*\)-all\.zip.*/\1/p' "$PROPERTIES" | head -n 1)
-          MIRROR="https\://github.com/gradle/gradle-distributions/releases/download/v${VERSION}/gradle-${VERSION}-all.zip"
-          echo "Using $MIRROR"
-          sed -i "s|^distributionUrl=.*|distributionUrl=$MIRROR|" "$PROPERTIES"
+          MIRROR="https://github.com/gradle/gradle-distributions/releases/download/v${VERSION}/gradle-${VERSION}-all.zip"
+          OFFICIAL="https://services.gradle.org/distributions/gradle-${VERSION}-all.zip"
+          GRADLE_ZIP="$RUNNER_TEMP/gradle-${VERSION}-all.zip"
+
+          echo "Downloading Gradle ${VERSION} with curl..."
+          if ! curl -fsSL -L --retry 3 -o "$GRADLE_ZIP" "$MIRROR"; then
+            echo "GitHub mirror failed, trying services.gradle.org..."
+            curl -fsSL -L --retry 3 -o "$GRADLE_ZIP" "$OFFICIAL"
+          fi
+          ls -lh "$GRADLE_ZIP"
+
+          sed -i "s|^distributionUrl=.*|distributionUrl=file\\://${GRADLE_ZIP}|" "$PROPERTIES"
           grep distributionUrl "$PROPERTIES"
+
+      - name: Configure Gradle proxy if present
+        run: |
+          mkdir -p "$HOME/.gradle"
+          PROXY_URL="${HTTPS_PROXY:-${https_proxy:-${HTTP_PROXY:-${http_proxy:-}}}}"
+          if [ -n "$PROXY_URL" ]; then
+            HOSTPORT="${PROXY_URL#*://}"
+            HOSTPORT="${HOSTPORT##*@}"
+            PROXY_HOST="${HOSTPORT%%:*}"
+            PROXY_PORT="${HOSTPORT#*:}"
+            PROXY_PORT="${PROXY_PORT%%/*}"
+            echo "Configuring Gradle proxy: $PROXY_HOST:$PROXY_PORT"
+            cat > "$HOME/.gradle/gradle.properties" <<EOF
+          systemProp.http.proxyHost=$PROXY_HOST
+          systemProp.http.proxyPort=$PROXY_PORT
+          systemProp.https.proxyHost=$PROXY_HOST
+          systemProp.https.proxyPort=$PROXY_PORT
+          systemProp.java.net.preferIPv4Stack=true
+          EOF
+          else
+            echo "No HTTP/HTTPS proxy env var detected; setting preferIPv4Stack=true"
+            echo "systemProp.java.net.preferIPv4Stack=true" > "$HOME/.gradle/gradle.properties"
+          fi
 
       - name: Assemble release APK
         run: |
           cd android
           chmod +x gradlew
-          # Node-based actions reach the network through the runner proxy, but a
-          # plain JVM connects directly and gets refused. Give Gradle the same
-          # proxy, and retry since the wrapper downloads Gradle on first use.
-          PROXY_ARGS=""
-          if [ -n "$HTTPS_PROXY" ]; then
-            HOSTPORT=${HTTPS_PROXY#*://}
-            PROXY_HOST=${HOSTPORT%%:*}
-            PROXY_PORT=${HOSTPORT#*:}
-            PROXY_PORT=${PROXY_PORT%%/*}
-            PROXY_ARGS="-Dhttps.proxyHost=$PROXY_HOST -Dhttps.proxyPort=$PROXY_PORT -Dhttp.proxyHost=$PROXY_HOST -Dhttp.proxyPort=$PROXY_PORT"
-            echo "Gradle will use the runner proxy $PROXY_HOST:$PROXY_PORT"
-          fi
           for attempt in 1 2 3; do
-            if JAVA_OPTS="$JAVA_OPTS $PROXY_ARGS" sh ./gradlew assembleRelease --no-daemon --stacktrace; then
+            if JAVA_OPTS="${JAVA_OPTS:-} -Djava.net.preferIPv4Stack=true" GRADLE_OPTS="${GRADLE_OPTS:-} -Djava.net.preferIPv4Stack=true" sh ./gradlew assembleRelease --no-daemon --stacktrace; then
               exit 0
             fi
-            echo "Gradle attempt $attempt failed; retrying in 20s"
-            sleep 20
+            echo "Gradle attempt $attempt failed; retrying in 15s"
+            sleep 15
           done
           exit 1
 
