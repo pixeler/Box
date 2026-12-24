@@ -77,7 +77,7 @@ function startMcpServer({ userDataPath, callTool }) {
       return {
         protocolVersion: typeof params.protocolVersion === 'string' ? params.protocolVersion : '2025-06-18',
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: 'box', version: '0.3.0' },
+        serverInfo: { name: 'box', version: '0.5.0' },
         instructions:
           'Box is a local notes, tasks and projects app. Use the tools to read and change the user data. Dates are Jalali (YYYY/MM/DD).',
       };

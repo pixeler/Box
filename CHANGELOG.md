@@ -5,9 +5,12 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.5.0] - 2026-12-24
 
 ### Added
+- **Note width & editor tools**: note width slider with zoom-aware width
+  scaling, full-width mode, note editor context menu, uncapped title height,
+  and a view type picker.
 - **Anthropic — Claude** preset in the assistant's provider list, and a general
   **thinking-level (`reasoning_effort`)** control in Assistant Settings for
   reasoning-capable models across providers (defaulting to unset so standard
@@ -21,6 +24,8 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   `.AppImage.zsync` in the release workflow.
 
 ### Changed
+- **Task & Today UX**: Escape closes the task editor, the last task stays above
+  the floating bubble, and Today number spacing was fixed.
 - **Font settings**: the app font is now Dana or Estedad, and the real Estedad
   variable font ships with the app (contributed by @JooyanDevs in #2). Darvish
   is no longer a whole-app font; a new checkbox, *تایتل‌ها با فونت درویش*, uses

@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-3b82f6.svg" /></a>
-  <img alt="Version" src="https://img.shields.io/badge/version-0.4.0-6b7280.svg" />
+  <img alt="Version" src="https://img.shields.io/badge/version-0.5.0-6b7280.svg" />
   <img alt="Platforms" src="https://img.shields.io/badge/platform-web%20%7C%20windows%20%7C%20macos%20%7C%20linux%20%7C%20android-6b7280.svg" />
   <img alt="PRs welcome" src="https://img.shields.io/badge/PRs-welcome-brightgreen.svg" />
 </p>
