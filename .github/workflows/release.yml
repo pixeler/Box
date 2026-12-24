@@ -137,7 +137,10 @@ jobs:
         run: pnpm run android:sync
 
       - name: Point Gradle at the runner SDK
-        run: echo "sdk.dir=$ANDROID_SDK_ROOT" > android/local.properties
+        run: |
+          echo "sdk.dir=$ANDROID_SDK_ROOT" > android/local.properties
+          # Strip Windows-local Java path and local proxy committed in gradle.properties.
+          sed -i '/^org\.gradle\.java\.home=/d;/^systemProp\.http\.proxyHost=/d;/^systemProp\.http\.proxyPort=/d;/^systemProp\.https\.proxyHost=/d;/^systemProp\.https\.proxyPort=/d' android/gradle.properties
 
       - name: Configure Gradle wrapper and download distribution
         run: |
